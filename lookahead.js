@@ -355,24 +355,51 @@ function reqBoxes(w, editable){
 }
 function renderSheet(w, opts){
   opts=opts||{}; SHEET_DOC_ID=w.id||null; SHEET_FALLBACK=w; const editable=!!opts.editable;
+  const own=!!opts.own;
+  const rows=(w.tasks||[]).length;
   let h="";
   if(opts.back) h+=`<button class="la-btn soft" id="laBack" style="margin-bottom:12px">${esc(opts.back)}</button>`;
-  h+=`<div class="la-card"><div class="la-sheet-head">
+
+  /* Someone else's sheet needs a header saying whose it is. A foreman's own sheet does not — it
+     is his page, his name is already at the top and the weeks are in the title bar. */
+  if(!own) h+=`<div class="la-card"><div class="la-sheet-head">
       <div><label>Foreman</label><b>${esc(w.foremanName||"—")}</b></div>
       <div><label>Trade</label><b>${esc(TRADES[w.trade]||"—")}</b></div>
       <div><label>3 weeks</label><b>${esc(weekRangeLabel(weekStartN(0)))} → ${esc(weekRangeLabel(weekStartN(2)))}</b></div>
-      <div><label>Date completed</label>${w.dateCompleted?`<b>${esc(w.dateCompleted)}</b> ${editable?`<button class="mini" id="laUndone">clear</button>`:""}`:(editable?`<button class="mini" id="laMarkDone">Mark done</button>`:`<b>—</b>`)}</div>
+      <div><label>Date completed</label><b>${esc(w.dateCompleted||"—")}</b></div>
     </div></div>`;
-  h+=`<div class="la-card gridcard"><div class="la-h">People on each job</div>
-    <div class="la-sub">${editable?"Type the job number, then how many people are on it each day.":"How many people on each job, each day."}</div>
+
+  /* The two things a foreman actually has to do, numbered so it is obvious there are only two. */
+  h+=`<div class="la-card gridcard">${own?`<div class="la-step">Step 1</div>`:""}
+    <div class="la-h">How many people on each job</div>
+    <div class="la-sub">${editable?"Type the job number, then how many people you need each day.":"How many people on each job, each day."}</div>
     ${mpGrid(w,editable)}
-    ${editable?`<button class="la-btn soft wide" id="laAddRow" style="margin-top:10px">+ Add row</button>`:""}</div>`;
-  h+=`<div class="la-card"><div class="la-h">What is happening each day</div>
+    ${editable?`<button class="la-btn ${rows?"soft":""} wide" id="laAddRow" style="margin-top:10px">${rows?"+ Add row":"+ Add your first job"}</button>`:""}</div>`;
+
+  h+=`<div class="la-card">${own?`<div class="la-step">Step 2</div>`:""}
+    <div class="la-h">What is happening each day</div>
     <div class="la-sub">${editable?"Tap a day to write what is happening.":"Tap a day to read what is planned."}</div>
     ${dayCalendar(w,editable)}</div>`;
-  if(editable && opts.own) h+=pmSection(w);
-  h+=`<div class="la-card"><div class="la-h">Anything you need</div>${reqBoxes(w,editable)}</div>`;
-  h+=`<div class="la-card"><button class="la-btn wide soft" id="laExportMine">Save as a PDF</button></div>`;
+
+  /* Everything else is set-and-forget, so it stays folded away until it is wanted. */
+  if(own){
+    const pmCount=[...new Set((w.tasks||[]).map(t=>t.job).filter(Boolean))].filter(n=>pmsForJob(n).length).length;
+    const jobCount=[...new Set((w.tasks||[]).map(t=>t.job).filter(Boolean))].length;
+    if(jobCount) h+=collapsible("pm",`Project managers — ${pmCount?`${pmCount} of ${jobCount} filled in`:"none yet"}`, pmSection(w));
+    const filled=REQS.filter(([k])=>((w.reqs||{})[k]||"").trim()).length;
+    h+=collapsible("reqs",`Anything you need — ${filled?`${filled} filled in`:"nothing yet"}`,
+      `<div class="la-card">${reqBoxes(w,editable)}</div>`);
+  } else {
+    if(editable) h+=pmSection(w);
+    h+=`<div class="la-card"><div class="la-h">Anything you need</div>${reqBoxes(w,editable)}</div>`;
+  }
+
+  h+=`<div class="la-card la-finish">
+    ${editable?(w.dateCompleted
+      ? `<div class="la-done">Finished ${esc(w.dateCompleted)}<button class="mini" id="laUndone">undo</button></div>`
+      : `<button class="la-btn wide" id="laMarkDone">I'm finished for this week</button>`):""}
+    <button class="la-btn wide soft" id="laExportMine">Save as a PDF</button></div>`;
+
   $("laMain").innerHTML=h;
   if($("laBack")) $("laBack").onclick=()=>{ viewForemanId=null; render(); };
 }
