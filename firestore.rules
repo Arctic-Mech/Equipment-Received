@@ -1,0 +1,59 @@
+rules_version = '2';
+
+// Arctic Mech — complete Firestore rules.
+//
+// Paste this whole file into the Firebase console:
+//   Firestore Database  ->  Rules  ->  select all, paste, Publish
+//
+// This is the full list of collections the site uses. Anything not listed here
+// is denied, so if a new feature is added later its collection has to be added
+// to this file too.
+//
+// The site has no Firebase sign-in — people are identified by the name they
+// pick, kept in the browser. So these rules cannot tell one person from
+// another, and anyone who has the site's Firebase keys can read and write.
+// That includes the su* collections behind the Manpower page: hiding that page
+// keeps it out of sight, it does not lock the data.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- equipment received ----
+    match /arrivals/{doc}        { allow read, write: if true; }
+    match /rentals/{doc}         { allow read, write: if true; }
+    match /toolRentals/{doc}     { allow read, write: if true; }
+    match /arrivalPhotos/{doc}   { allow read, write: if true; }
+    match /pdfStore/{doc}        { allow read, write: if true; }
+
+    // ---- people, sharing, settings ----
+    match /people/{doc}          { allow read, write: if true; }
+    match /shares/{doc}          { allow read, write: if true; }
+    match /config/{doc}          { allow read, write: if true; }
+
+    // ---- webduct ----
+    match /webductEquip/{doc}       { allow read, write: if true; }
+    match /webductEquipNotes/{doc}  { allow read, write: if true; }
+    match /webductOrders/{doc}      { allow read, write: if true; }
+    match /webductOrderNotes/{doc}  { allow read, write: if true; }
+
+    // ---- safety ----
+    match /safetyPoints/{doc}    { allow read, write: if true; }
+    match /safetyTraining/{doc}  { allow read, write: if true; }
+    match /safetySds/{doc}       { allow read, write: if true; }
+    match /safetyDrugCards/{doc} { allow read, write: if true; }
+    match /medGasCerts/{doc}     { allow read, write: if true; }
+
+    // ---- 3 week look ahead ----
+    match /laJobs/{doc}          { allow read, write: if true; }
+    match /laWeeks/{doc}         { allow read, write: if true; }
+    match /laMeta/{doc}          { allow read, write: if true; }
+
+    // ---- manpower (superintendent) ----
+    match /suJobs/{doc}          { allow read, write: if true; }
+    match /suCrew/{doc}          { allow read, write: if true; }
+    match /suMarks/{doc}         { allow read, write: if true; }
+
+    // everything else is closed
+    match /{document=**}         { allow read, write: if false; }
+  }
+}
