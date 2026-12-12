@@ -14,6 +14,7 @@ import { PTP_TEMPLATES, ptpBlank, ptpLoad, ptpSave, ptpWipe, ptpFormHTML, ptpCol
 import { esc, normJob, isRealJob, makeId, fmtDateKey, MON, rowDate, longDate,
          todayIso, monthKey, monthLabel, rateChips, money, lastSeenText } from "./format.js";
 import { seedSampleCompany, removeSampleData } from "./lookahead-data.js";
+import { isSuper } from "./super-access.js";
 
 /* pdf.js now loads async, so it usually is NOT here yet when this module runs. Set the worker
    path at the moment of use instead, and let callers ask whether the library actually arrived. */
@@ -1351,10 +1352,28 @@ function myPerms(){
 function userCan(v){ const pm=myPerms(); return pm?!!pm[v]:false; }
 function userAccessAllowed(){ const pm=myPerms(); return pm?VALID_VIEWS.some(v=>pm[v]):false; }
 let applyingAccess=false;
+/* The superintendent's manpower board gets a tab of its own, to the right of the others, and
+   only for them. It is built here rather than sitting hidden in index.html, so for everyone
+   else it is not in the page at all — nothing to see in the nav and nothing to read in the
+   source. Re-checked on every applyAccess(), so signing in or out puts it right. */
+function syncSuperTab(){
+  const nav=document.querySelector(".tabs"); if(!nav) return;
+  const existing=$("superTab");
+  if(!isSuper(USER)){ if(existing) existing.remove(); return; }
+  if(existing) return;
+  const a=document.createElement("a");
+  a.className="tab"; a.id="superTab"; a.href="super.html";
+  a.style.textDecoration="none";
+  a.title="Manpower — crews, apprentice ratios and day flags";
+  a.textContent="Manpower";
+  nav.appendChild(a);
+}
+
 function applyAccess(){
   const lock=$("lockScreen"); if(!lock || applyingAccess) return;
   applyingAccess=true;
   try{
+    syncSuperTab();
     const nav=document.querySelector(".tabs");
     const grp=$("feedGroup"), adminBtn=$("btnAdminOpen");
     if(!USER){
