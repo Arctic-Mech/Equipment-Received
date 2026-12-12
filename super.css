@@ -67,7 +67,8 @@ h1,h2,h3{margin:0}
 /* ---------- stat strip ---------- */
 .sv-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
 @media(min-width:680px){ .sv-stats{grid-template-columns:repeat(3,1fr)} }
-@media(min-width:1040px){ .sv-stats{grid-template-columns:repeat(5,1fr)} }
+/* auto-fit so a 5- or 6-tile strip fills one row instead of leaving one stranded underneath */
+@media(min-width:1040px){ .sv-stats{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))} }
 .sv-stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;position:relative;overflow:hidden}
 .sv-stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--line)}
 .sv-stat.ok::before{background:var(--ok)} .sv-stat.warn::before{background:var(--warn)}
@@ -180,6 +181,7 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 /* ---------- crew roster rows ---------- */
 .cls{display:inline-flex;align-items:center;justify-content:center;width:26px;height:20px;border-radius:5px;
   font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.03em}
+.cls.fm{background:rgba(169,139,255,.16);color:var(--violet);box-shadow:inset 0 0 0 1px rgba(169,139,255,.3)}
 .cls.jw{background:var(--accent-soft);color:var(--accent)}
 .cls.app{background:var(--warn-soft);color:var(--warn)}
 .addr{font-size:11.5px;color:var(--ink-faint);line-height:1.35}
@@ -225,3 +227,21 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .seg button{padding:7px 13px;font-size:12px;font-weight:650;color:var(--ink-dim);background:var(--panel)}
 .seg button.on{background:var(--accent);color:#fff}
 .seg button+button{border-left:1px solid var(--line)}
+/* three choices won't fit side by side on a phone, so let them share the width evenly */
+.seg.three{display:flex;width:100%}
+.seg.three button{flex:1;padding:9px 6px;text-align:center}
+
+/* ---------- member picker ----------
+   Tappable names instead of a <datalist>, which iPhones and iPads do not usefully show. */
+.pickrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:132px;overflow-y:auto;
+  -webkit-overflow-scrolling:touch}
+.pick{padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel-2);
+  color:var(--ink-dim);font-size:13px;font-weight:600;line-height:1.1;white-space:nowrap}
+.pick:hover{border-color:var(--accent);color:var(--ink)}
+.pick.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.pick.open{border-style:dashed;background:transparent;color:var(--accent)}
+.pick-none{font-size:12px;color:var(--ink-faint);line-height:1.45;padding:4px 0}
+@media(max-width:560px){
+  .pickrow{max-height:168px}
+  .pick{padding:9px 13px;font-size:14px}
+}

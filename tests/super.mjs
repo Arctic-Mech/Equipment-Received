@@ -176,8 +176,15 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
 {
   const {p,errs}=await boot(JAREN);
   await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(350);
-  chk(await p.locator('[data-svfield="foreman"]').getAttribute("list")==="svPeople","foreman field has no member suggestions");
-  chk(await p.locator('[data-svfield="pm"]').getAttribute("list")==="svPeople","PM field has no member suggestions");
+  // The site's members must be tappable in the page itself. A <datalist> is not good enough:
+  // iPhones and iPads either hide it or bury it under their own AutoFill bar.
+  chk(await p.locator('#jdForemanPick [data-pick]').count()===3,"the foreman field does not offer the site's members as tappable names");
+  chk(await p.locator('#jdPmPick [data-pick="Tanner Owen"]').count()===1,"the PM field does not offer the site's members as tappable names");
+  chk(await p.locator('[data-svfield="foreman"]').getAttribute("list")===null,"the foreman field still leans on a datalist");
+  // tapping a member fills the field and saves it, with no typing at all
+  await p.locator('#jdForemanPick [data-pick="Rolly Banks"]').click(); await p.waitForTimeout(400);
+  chk((await p.evaluate(()=>(window.__WRITES||[]).filter(x=>x.coll==="suJobs"&&x.id==="26-0147").map(x=>x.data)))
+       .some(d=>d.foreman==="Rolly Banks"),"tapping a member name did not save the foreman");
   // a name that is NOT a member must still be allowed
   await p.locator('[data-svfield="foreman"]').fill("Hank Mercer");
   await p.locator('[data-svfield="foreman"]').blur(); await p.waitForTimeout(300);
@@ -239,6 +246,50 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.locator("#svAddJob").click(); await p.waitForTimeout(300);
   await p.locator("#mjNum").fill("26-0147"); await p.waitForTimeout(250);
   chk(await p.locator("#mjName").inputValue()==="Adventist Health","the job name did not fill in from the equipment data");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 9. Foremen: a third classification that runs the job and counts as journey-level. ---
+{
+  const {p,errs}=await boot(JAREN);
+  // the board flags a job nobody is running
+  const board=await p.locator("#svMain").innerText();
+  chk(/No foreman/i.test(board),"the board has no 'no foreman' tile");
+  chk(/nobody is running this job yet/i.test(board),"the board does not flag the job with no foreman");
+
+  await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(350);
+  // adding someone new: the site's members must be there to tap straight away, no typing first
+  await p.locator("#svAddCrew").click(); await p.waitForTimeout(300);
+  chk(await p.locator('#mcNamePick [data-pick]').count()===3,"adding a crew member does not show the site's members to pick from");
+  await p.locator('#mcNamePick [data-pick="Tanner Owen"]').click(); await p.waitForTimeout(200);
+  chk(await p.locator("#mcName").inputValue()==="Tanner Owen","tapping a member name did not fill the field in");
+  await p.locator('[data-svclose]').first().click(); await p.waitForTimeout(300);
+
+  await p.locator('[data-svcrew="c6"]').click(); await p.waitForTimeout(300);
+  // the picker must be in the crew modal too — this is the one the phone could not use
+  // a field that already holds a name starts folded; tapping opens the list
+  chk(await p.locator('#mcNamePick [data-open]').count()===1,"the folded member list has no way to open it");
+  await p.locator('#mcNamePick [data-open]').click(); await p.waitForTimeout(200);
+  chk(await p.locator('#mcNamePick [data-pick="Jaren Eells"]').count()===1,"the crew modal does not offer the site's members as tappable names");
+  chk(await p.locator('#mcName').getAttribute("list")===null,"the crew name field still leans on a datalist");
+  chk(await p.locator('#mcCls [data-cls="fm"]').count()===1,"there is no Foreman option when adding a crew member");
+  await p.locator('#mcCls [data-cls="fm"]').click();
+  await p.locator("#mcJob").selectOption("26-0147");
+  await p.locator("#mcSave").click(); await p.waitForTimeout(450);
+
+  const crewW=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suCrew"&&w.id==="c6").map(w=>w.data));
+  chk(crewW.some(d=>d.cls==="fm"&&d.job==="26-0147"),"a crew member could not be saved as a foreman");
+  // every job is run by a foreman, so the job's foreman line fills itself in
+  const jobW=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="26-0147").map(w=>w.data));
+  chk(jobW.some(d=>d.foreman==="Finn Doyle"),"assigning a foreman did not set the job's foreman");
+
+  // a foreman is journey-level, so he carries an apprentice
+  const r=await p.evaluate(()=>window.__svDebug.ratioFor(1,1));
+  chk(r.ok&&r.max===1,"one journey-level worker should allow one apprentice");
+  const badge=await p.locator("#svMain").innerText();
+  chk(/\bFM\b/.test(badge),"the roster shows no FM badge for the foreman");
+  chk(/Foremen/i.test(badge),"the crew tab has no foreman count");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
