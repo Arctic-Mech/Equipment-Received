@@ -343,7 +343,7 @@ function pmSection(w){
   const jobs=[...new Set((w.tasks||[]).map(t=>t.job).filter(Boolean))];
   if(!jobs.length) return "";
   return `<div class="la-card"><div class="la-h">Project Managers</div>
-    <div class="la-sub">Add the PM on each job — start typing to pick from the member list, or type a new name and it links up when they're added. They'll see this lookahead at the top of their list. Separate names with commas.</div>
+    <div class="la-sub">Who the PM is on each job. Start typing to pick a name.</div>
     ${peopleDatalist()}
     ${jobs.map(num=>`<div class="la-pmrow"><span class="pm-job">${esc(num)}</span><input class="la-in pm-in" list="laPeopleList" data-pmjob="${esc(num)}" value="${esc((pmsForJob(num)||[]).join(", "))}" placeholder="PM name(s)"></div>`).join("")}</div>`;
 }
@@ -363,16 +363,16 @@ function renderSheet(w, opts){
       <div><label>3 weeks</label><b>${esc(weekRangeLabel(weekStartN(0)))} → ${esc(weekRangeLabel(weekStartN(2)))}</b></div>
       <div><label>Date completed</label>${w.dateCompleted?`<b>${esc(w.dateCompleted)}</b> ${editable?`<button class="mini" id="laUndone">clear</button>`:""}`:(editable?`<button class="mini" id="laMarkDone">Mark done</button>`:`<b>—</b>`)}</div>
     </div></div>`;
-  h+=`<div class="la-card gridcard"><div class="la-h">Tasks & Manpower</div>
-    <div class="la-sub">${editable?"One row per job — type the job number and the project name fills in. Then put how many people work it each day (Mon–Sun, three weeks across).":"Crew per job each day, Mon–Sun across three weeks."}</div>
+  h+=`<div class="la-card gridcard"><div class="la-h">People on each job</div>
+    <div class="la-sub">${editable?"Type the job number, then how many people are on it each day.":"How many people on each job, each day."}</div>
     ${mpGrid(w,editable)}
     ${editable?`<button class="la-btn soft wide" id="laAddRow" style="margin-top:10px">+ Add row</button>`:""}</div>`;
-  h+=`<div class="la-card"><div class="la-h">Day Detail</div>
-    <div class="la-sub">${editable?"Tap a day to add tasks — pick whether a task is just that day or carries across several. Days with crew show job-number badges.":"Tasks planned per day. Job-number badges show which jobs have crew that day. Tap a day to read it."}</div>
+  h+=`<div class="la-card"><div class="la-h">What is happening each day</div>
+    <div class="la-sub">${editable?"Tap a day to write what is happening.":"Tap a day to read what is planned."}</div>
     ${dayCalendar(w,editable)}</div>`;
   if(editable && opts.own) h+=pmSection(w);
-  h+=`<div class="la-card"><div class="la-h">Requirements & Notes</div>${reqBoxes(w,editable)}</div>`;
-  h+=`<div class="la-card"><button class="la-btn wide" id="laExportMine">⬇ Export this lookahead (PDF)</button></div>`;
+  h+=`<div class="la-card"><div class="la-h">Anything you need</div>${reqBoxes(w,editable)}</div>`;
+  h+=`<div class="la-card"><button class="la-btn wide soft" id="laExportMine">Save as a PDF</button></div>`;
   $("laMain").innerHTML=h;
   if($("laBack")) $("laBack").onclick=()=>{ viewForemanId=null; render(); };
 }
@@ -436,7 +436,7 @@ function renderForemenList(){
   const mine=foremen.filter(onMine).sort(sortF);
   const others=foremen.filter(p=>!onMine(p)).sort(sortF);
   let h=`<div class="la-card"><div class="la-h">Foremen — This Week</div>
-    <div class="la-sub">${managed.size?"Foremen running your jobs are shown; the rest are collapsed. ":""}Tap a foreman to view what they entered; tap the star to pin.</div></div>`;
+    <div class="la-sub">Tap a foreman to see their week. Tap the star to keep one at the top.</div></div>`;
   if(!managed.size){ h+=foremen.slice().sort(sortF).map(foremanRow).join(""); $("laMain").innerHTML=h; return; }
   h+= mine.length ? mine.map(foremanRow).join("") : `<div class="la-card"><div class="la-sub">No foremen are working your jobs this week.</div></div>`;
   if(others.length) h+=collapsible("foremen-others", `Other foremen (${others.length})`, others.map(foremanRow).join(""));
@@ -472,7 +472,7 @@ function laborTable(rows){
 function renderLabor(){
   const rows=laborMatrix();
   let h=`<div class="la-card"><div class="la-h">Upcoming Labor Needs</div>
-    <div class="la-sub">Biggest crew needed each week, by job and trade. Amber = a jump from the week before, or an unusually big crew.</div>
+    <div class="la-sub">Biggest crew needed each week. Amber means a jump from the week before.</div>
     <div class="la-row" style="margin-bottom:8px">Sort: <button class="mini ${laborSort==="job"?"on":""}" data-lasort="job">By job</button><button class="mini ${laborSort==="trade"?"on":""}" data-lasort="trade">By trade</button></div>
     <button class="la-btn soft" id="laExportLabor">⬇ Export labor report (Excel)</button></div>`;
   if(!rows.length){ h+=`<div class="la-empty"><div class="ico">👷</div><h3>No labor planned yet</h3><p>It fills in as foremen fill out their lookaheads.</p></div>`; $("laMain").innerHTML=h; return; }
@@ -508,7 +508,7 @@ function renderJobs(){
   const others=all.filter(n=>!mset.has(n)).sort((a,b)=>{ const fa=fav.includes(a), fb=fav.includes(b); if(fa!==fb) return fa?-1:1; return a<b?-1:1; });
   let h="";
   if(!managed.length){
-    h+=`<div class="la-card"><div class="la-h">Jobs</div><div class="la-sub">Tap a job to view its 3-week lookahead (every foreman on that job together). Tap the star to pin one to the top.</div></div>`;
+    h+=`<div class="la-card"><div class="la-h">Jobs</div><div class="la-sub">Tap a job to see its three weeks. Tap the star to keep one at the top.</div></div>`;
     h+=others.map(jobCardHTML).join(""); $("laMain").innerHTML=h; return;
   }
   h+=`<div class="la-card"><div class="la-h">Jobs You're Managing</div><div class="la-sub">You're the PM on these — the rest are collapsed below. Tap to view the lookahead.</div></div>`;
@@ -532,7 +532,7 @@ function renderJobSheet(num){
       <div><label>PM</label><b>${esc(pms.join(", ")||"—")}</b></div>
     </div></div>`;
   h+=`<div class="la-card"><div class="la-h">3-Week Lookahead — all foremen on this job</div>
-    <div class="la-sub">Crew per day across every foreman working ${esc(num)}. Swipe sideways for weeks 2 and 3.</div>
+    <div class="la-sub">Everyone working ${esc(num)}. Swipe sideways for weeks 2 and 3.</div>
     ${jobGrid(rows)}</div>`;
   $("laMain").innerHTML=h;
   $("laBackJob").onclick=()=>{ viewJobNumber=null; render(); };

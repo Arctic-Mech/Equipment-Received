@@ -46,7 +46,7 @@ h1,h2,h3{margin:0}
 .sv-brand span{font-size:11px;color:var(--ink-faint);font-family:var(--mono);letter-spacing:.02em;white-space:nowrap}
 .sv-today{font-family:var(--mono);font-size:11.5px;color:var(--ink-dim);text-align:right;line-height:1.3;flex:none}
 .sv-today b{display:block;color:var(--ink);font-size:13px;font-weight:700}
-.sv-nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:1500px;margin:10px auto 0}
+.sv-nav{display:flex;flex-wrap:wrap;gap:2px;max-width:1500px;margin:10px auto 0}
 .sv-nav::-webkit-scrollbar{display:none}
 .sv-nav button{white-space:nowrap;padding:10px 15px;font-size:12.5px;font-weight:650;color:var(--ink-faint);
   letter-spacing:.06em;text-transform:uppercase;font-family:var(--cond);font-size:14px;
@@ -149,7 +149,8 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .mark.critical{background:var(--crit-soft);color:var(--crit);border-color:#55251d}
 .mark b{font-family:var(--mono);font-weight:700}
 .mark .mnote{font-weight:400;opacity:.85}
-.markrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line-soft)}
+.markrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:9px 0;border-bottom:1px solid var(--line-soft);min-width:0}
+.markrow>span{min-width:0;overflow-wrap:anywhere}
 .markrow:last-child{border-bottom:none}
 .markrow .when{font-family:var(--mono);font-size:11.5px;color:var(--ink-dim);width:84px;flex:none}
 .markrow .x{margin-left:auto;color:var(--ink-faint);padding:4px 8px;border-radius:6px;font-size:13px}
@@ -243,4 +244,36 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 @media(max-width:560px){
   .pickrow{max-height:168px}
   .pick{padding:9px 13px;font-size:14px}
+}
+
+/* ---------- a plain warning, used only when something is actually wrong ---------- */
+.sv-warn{background:var(--crit-soft);border:1px solid #5a2a24;border-radius:var(--r);
+  padding:11px 13px;font-size:13px;line-height:1.5;color:#ffb8ad}
+
+/* ---------- a count on a nav tab ---------- */
+.sv-nav button .count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
+  margin-left:6px;padding:0 5px;border-radius:9px;background:var(--crit);color:#fff;
+  font-family:var(--mono);font-size:10px;font-weight:700;font-style:normal;vertical-align:middle}
+
+.chip.sm{padding:1px 7px;font-size:10px}
+
+.sv-stat.vio::before{background:var(--violet)}
+.sv-stat.vio .v{color:var(--violet)}
+
+/* ---------- tables that become a stack of cards on a phone ----------
+   A sideways-scrolling table on a phone hides half the row. These turn into one block per job,
+   each line labelled, so nothing needs scrolling to find. */
+@media(max-width:640px){
+  table.sv-t.stack thead{display:none}
+  table.sv-t.stack, table.sv-t.stack tbody, table.sv-t.stack tr, table.sv-t.stack td{display:block;width:auto;min-width:0}
+  table.sv-t.stack tr{border-bottom:1px solid var(--line);padding:11px 2px}
+  table.sv-t.stack tr:last-child{border-bottom:none}
+  table.sv-t.stack td{border:none;padding:3px 0}
+  /* a cell with data-l gets that word as its label; a cell without one is part of the headline */
+  table.sv-t.stack td[data-l]{display:flex;gap:10px;align-items:baseline}
+  table.sv-t.stack td[data-l]::before{content:attr(data-l);flex:0 0 84px;font-size:10px;font-weight:700;
+    letter-spacing:.07em;text-transform:uppercase;color:var(--ink-faint)}
+  table.sv-t.stack td[data-l=""]::before{display:none}
+  table.sv-t.stack td:not([data-l]){display:inline-flex;margin-bottom:4px;margin-right:8px;vertical-align:top}
+  .sv-tw{overflow-x:visible}
 }
