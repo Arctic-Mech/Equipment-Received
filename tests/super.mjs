@@ -43,14 +43,15 @@ function seed(){
     },
   };
 }
-async function boot(user){
+async function boot(user, extraSeed){
   const p=await b.newPage({viewport:{width:1280,height:1000}});
   const errs=[];
   p.on("pageerror",e=>errs.push("pageerror: "+e.message));
   p.on("console",m=>{const t=m.text(); if(m.type()==="error" && !/net::ERR_|Failed to load resource/.test(t)) errs.push("console: "+t);});
   await routeCdn(p);
   await p.addInitScript(([s,u])=>{ window.__SEED=s;
-    if(u) localStorage.setItem("er_user",JSON.stringify(u)); else localStorage.removeItem("er_user"); },[seed(),user]);
+    if(u) localStorage.setItem("er_user",JSON.stringify(u)); else localStorage.removeItem("er_user"); },
+    [{...seed(),...(extraSeed||{})},user]);
   await p.goto(`http://localhost:${PORT}/super.html`,{waitUntil:"networkidle"});
   await p.waitForTimeout(600);
   return {p,errs};
@@ -145,7 +146,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(await p.locator("#svApp").isVisible(),"the console did not open for Jaren");
   const body=await p.locator("#svMain").innerText();
   // 25-0150 has 2 JW and 3 apprentices -> over by 1, needs 1 more journeyman
-  chk(/Ratio flags/i.test(body),"board is missing the ratio-flag stat");
+  chk(/Over ratio/i.test(body),"board is missing the over-ratio warning");
   chk(/25-0150/.test(body),"board is missing the job");
   chk(/over/i.test(body),`board did not flag the over-ratio job: ${JSON.stringify(body.slice(0,400))}`);
   chk(/CRITICAL/.test(body),"today's critical day is not on the board");
@@ -160,14 +161,15 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
 {
   const {p,errs}=await boot(JAREN);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
-  chk(/Manpower/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
+  chk(/Crew/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
   chk(await p.locator("#svAssignPick").count()===1,"no bench picker on the job");
   await p.locator("#svAssignPick").selectOption("c6"); await p.waitForTimeout(350);
   const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&(w.data.jobs||[]).includes("25-0150")));
   chk(wrote,"assigning from the bench did not save");
   // 3 JW + 3 APP is in ratio
+  // the ratio is fine again, so it says nothing at all about it
   const body=await p.locator("#svMain").innerText();
-  chk(/In ratio|3 \/ 3/.test(body),`the job should be in ratio after the assignment: ${JSON.stringify(body.slice(0,300))}`);
+  chk(!/over ratio/i.test(body),`the ratio should go quiet once the job is legal: ${JSON.stringify(body.slice(0,300))}`);
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -256,7 +258,6 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const {p,errs}=await boot(JAREN);
   // the board flags a job nobody is running
   const board=await p.locator("#svMain").innerText();
-  chk(/No foreman/i.test(board),"the board has no 'no foreman' tile");
   chk(/nobody is running this job yet/i.test(board),"the board does not flag the job with no foreman");
 
   await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(350);
@@ -333,6 +334,67 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   // and both jobs are shown against the one person
   const row=await p.locator('[data-svcrew="c1"]').innerText();
   chk(/25-0150/.test(row)&&/26-0147/.test(row),`the roster row does not list both jobs: ${JSON.stringify(row)}`);
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 12. A job can have two foremen, but the first one added keeps it until told otherwise. ---
+{
+  const {p,errs}=await boot(JAREN);
+  // 25-0150 already has Rolly Banks as the one running it (from the seed)
+  await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(350);
+  await p.locator('[data-svcrew="c6"]').click(); await p.waitForTimeout(300);
+  await p.locator('#mcCls [data-cls="fm"]').click();
+  await p.locator('#mcJobs [data-mcjob="25-0150"]').click();
+  await p.locator("#mcSave").click(); await p.waitForTimeout(500);
+  // a second foreman must NOT quietly take the job off the first
+  const jobW=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="25-0150").map(w=>w.data));
+  chk(!jobW.some(d=>d.foreman==="Finn Doyle"),"a second foreman took the job off the first one without being asked");
+  // instead the board asks who runs it
+  await p.locator('[data-svtab="board"]').click(); await p.waitForTimeout(350);
+  chk(/Who runs it/i.test(await p.locator("#svMain").innerText()),"the board does not ask who runs a job with two foremen");
+  // and one tap on the job settles it
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(300);
+  await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(400);
+  chk(/Rolly Banks runs it/i.test(await p.locator("#svMain").innerText()),"the job does not say who runs it");
+  await p.locator('[data-svlead="Finn Doyle"]').click(); await p.waitForTimeout(400);
+  const after=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="25-0150").map(w=>w.data));
+  chk(after.some(d=>d.foreman==="Finn Doyle"),"naming the other foreman as the one running the job did not save");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 13. The superintendent sees what the foremen asked for on their look-aheads. ---
+{
+  const mon=(d=>{const x=new Date(d);x.setDate(x.getDate()-((x.getDay()+6)%7));x.setHours(0,0,0,0);return isoD(x);})(new Date());
+  // Rolly's rolling 3-week sheet: 25-0150 needs 6 on the Wednesday of week 1 and 2 in week 2.
+  const days=new Array(21).fill(0); days[0]=4; days[2]=6; days[8]=2;
+  const {p,errs}=await boot(JAREN,{laWeeks:{
+    ["p-rolly__"+mon]:{foremanId:"p-rolly",foremanName:"Rolly Banks",weekStart:mon,
+      tasks:[{id:"t1",job:"25-0150",text:"Riser",days}]}}});
+  await p.locator('[data-svtab="asked"]').click(); await p.waitForTimeout(400);
+  const body=await p.locator("#svMain").innerText();
+  chk(/What the foremen asked for/i.test(body),"the asked-for view did not open");
+  chk(/25-0150/.test(body),"the job the foreman asked about is missing");
+  chk(/Rolly Banks/.test(body),"it does not say which foreman asked");
+  // the number to plan to is the biggest single day of the week, not the total
+  chk(/\b6\b/.test(body),`week one should show the 6-man day: ${JSON.stringify(body.slice(0,500))}`);
+  // 5 are on the job in the seed, so a 6-man day is one short and must be called out
+  chk(/1 short/i.test(body),"being a man short was not flagged");
+  // and the board says it too, without opening the tab
+  await p.locator('[data-svtab="board"]').click(); await p.waitForTimeout(350);
+  const board=await p.locator("#svMain").innerText();
+  chk(/asked for 6 this week/i.test(board),`the board does not carry the shortfall: ${JSON.stringify(board.slice(0,600))}`);
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 14. No look-ahead numbers yet: say so plainly rather than showing an empty grid. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="asked"]').click(); await p.waitForTimeout(400);
+  const body=await p.locator("#svMain").innerText();
+  chk(/come straight off the foremen's look-aheads/i.test(body),"the empty state does not explain where the numbers come from");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }

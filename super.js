@@ -96,7 +96,7 @@ function prettyTime(t){ // "07:00" -> "7:00 AM"
   let h=+m[1]; const ap=h>=12?"PM":"AM"; h=h%12||12; return `${h}:${m[2]} ${ap}`; }
 
 /* ---------- live state ---------- */
-let SU_JOBS=[], SU_CREW=[], SU_MARKS=[], PEOPLE=[];
+let SU_JOBS=[], SU_CREW=[], SU_MARKS=[], PEOPLE=[], LA_WEEKS=[];
 let JOBDIR={}, JOBDIR_SRC={arrivals:{},rentals:{},toolRentals:{}};
 let loaded={jobs:false,crew:false,marks:false};
 let TAB="board", viewJob=null;
@@ -115,6 +115,10 @@ function startSync(){
     e=>{ loaded.crew=true; fbNote(e,"suCrew"); render(); });
   onSnapshot(collection(db,"suMarks"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); SU_MARKS=l; loaded.marks=true; render(); },
     e=>{ loaded.marks=true; fbNote(e,"suMarks"); render(); });
+  /* The foremen already say how many people they need, day by day, on their look-aheads.
+     That is the number to plan to, so it is read straight from there. */
+  onSnapshot(collection(db,"laWeeks"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); LA_WEEKS=l; render(); },
+    e=>fbNote(e,"laWeeks"));
   onSnapshot(collection(db,"people"), s=>{ const l=[]; s.forEach(d=>{const v=d.data();
     l.push({id:d.id,first:v.first||"",last:v.last||"",email:v.email||""});}); PEOPLE=l; render(); },
     e=>{ fbNote(e,"people"); render(); });
@@ -146,13 +150,31 @@ function saveMark(m){ upsertLocal(SU_MARKS,m); render();
     .catch(e=>{ fbNote(e,"saveMark"); toast("Couldn't save"); }); }
 /* Every job is run by a foreman, so putting someone classed Foreman on a job fills that job's
    foreman line in for you. The line stays editable by hand, for a foreman who isn't on the roster. */
+/* A job can have several foremen on it, but one of them runs it — that is the name on the job.
+   The first foreman added takes it with no questions asked. A second one does not quietly push
+   the first aside: the job is listed as needing a decision, and one tap settles it. */
 function syncForeman(rec){
   if(!isFm(rec)) return Promise.resolve(false);
   const ps=[];
-  jobsOf(rec).forEach(num=>{ const j=jobByNum(num);
-    if(j && (j.foreman||"").trim()!==rec.name){ j.foreman=rec.name; ps.push(saveJob(j)); } });
+  jobsOf(rec).forEach(num=>{ const j=jobByNum(num); if(!j) return;
+    const lead=(j.foreman||"").trim();
+    if(!lead){ j.foreman=rec.name; ps.push(saveJob(j)); }                   // first one in, no question
+    else if(nameKey(lead)!==nameKey(rec.name) && !j.leadAsk){               // a second one: now it's a question
+      j.leadAsk=true; ps.push(saveJob(j)); } });
   return Promise.all(ps);
 }
+function setLeadForeman(num,name){ const j=jobByNum(num); if(!j) return;
+  j.foreman=name; j.leadAsk=false; saveJob(j); toast(`${name} runs ${num}`); }
+/* Everyone who could be running this job: the foremen on the crew, plus whoever is named on it
+   (which may be somebody who isn't on the roster at all). */
+function foremanChoices(j){
+  const names=foremenOn(j.id).map(p=>p.name);
+  const lead=(j.foreman||"").trim();
+  if(lead && !names.some(n=>nameKey(n)===nameKey(lead))) names.unshift(lead);
+  return [...new Map(names.map(n=>[nameKey(n),n])).values()];
+}
+/* only unsettled while a second foreman has turned up and nobody has said who runs it since */
+const needsLead = j => !!j.leadAsk && foremanChoices(j).length>1;
 const delCrew = id => { dropLocal(SU_CREW,id); render();
   return fbReady ? deleteDoc(doc(db,"suCrew",id)).catch(e=>fbNote(e,"delCrew")) : Promise.resolve(); };
 const delMark = id => { dropLocal(SU_MARKS,id); render();
@@ -270,12 +292,47 @@ function markHTML(m,withJob){
   return `<span class="mark ${k.cls}">${withJob?`<b>${esc(m.job)}</b> `:""}${body}</span>`;
 }
 
+/* ---------- what the foremen have asked for ----------
+   Each foreman keeps one rolling three-week look-ahead with a crew count per job per day. The
+   number to staff a job to in a given week is the biggest single day that week — that is the day
+   everyone has to be there. Two foremen on the same job add together. */
+function askedByJob(){
+  const latest=new Map();                       // one live sheet per foreman, the newest they have
+  LA_WEEKS.forEach(w=>{ const cur=latest.get(w.foremanId);
+    if(!cur || String(w.weekStart||"")>String(cur.weekStart||"")) latest.set(w.foremanId,w); });
+  const byJob={}, who={};
+  latest.forEach(w=>{ (w.tasks||[]).forEach(t=>{
+    const job=normJob(t.job||""); if(!job) return;
+    const days=Array.isArray(t.days)?t.days:[];
+    for(let i=0;i<21;i++){ const n=Number(days[i])||0; if(!n) continue;
+      const d=addDays(w.weekStart,i);
+      (byJob[job]=byJob[job]||{})[d]=(byJob[job][d]||0)+n;
+      (who[job]=who[job]||[]).indexOf(w.foremanName||"")<0 && who[job].push(w.foremanName||""); } }); });
+  return {byJob, who};
+}
+function peakInWeek(byDate,monday){ let m=0;
+  for(let i=0;i<7;i++){ const n=(byDate||{})[addDays(monday,i)]||0; if(n>m) m=n; } return m; }
+const ASK_WEEKS = 3;
+const askWeeks = () => Array.from({length:ASK_WEEKS},(_,i)=>addDays(WEEK0,i*7));
+/* Jobs where this week or next week needs more people than are on the job right now. */
+function shortfalls(){
+  const {byJob}=askedByJob(); const out=[];
+  Object.keys(byJob).forEach(job=>{
+    const have=crewOn(job).length;
+    for(let w=0;w<2;w++){ const need=peakInWeek(byJob[job],addDays(WEEK0,w*7));
+      if(need>have){ out.push({job,week:w,need,have,short:need-have}); return; } }
+  });
+  return out.sort((a,b)=>b.short-a.short);
+}
+
 /* ========================================================================== *
    RENDER
  * ========================================================================== */
-const TABS=[["board","Board"],["jobs","Jobs"],["crew","Crew"],["schedule","Schedule"]];
+const TABS=[["board","Board"],["asked","Asked for"],["jobs","Jobs"],["crew","Crew"],["schedule","Schedule"]];
 function renderNav(){
-  $("svNav").innerHTML=TABS.map(([k,l])=>`<button data-svtab="${k}" class="${TAB===k?"on":""}">${l}</button>`).join("");
+  const n=shortfalls().length;
+  $("svNav").innerHTML=TABS.map(([k,l])=>`<button data-svtab="${k}" class="${TAB===k?"on":""}">${l}${
+    k==="asked"&&n?`<i class="count">${n}</i>`:""}</button>`).join("");
 }
 function render(){
   if(!isSuper(USER)) return;
@@ -290,61 +347,72 @@ function render(){
   if(TAB==="jobs")     return viewJob?renderJobDetail(viewJob):renderJobList();
   if(TAB==="crew")     return renderCrew();
   if(TAB==="schedule") return renderSchedule();
+  if(TAB==="asked")    return renderAsked();
 }
 
-/* ---------------- BOARD ---------------- */
+/* ---------------- BOARD ----------------
+   Three tiles that are always true, and problem tiles only when there is a problem. The apprentice
+   ratio is almost never an issue, so it is not shown at all unless a job has gone over it. */
 function renderBoard(){
   const jobs=sortedJobs().filter(j=>j.status!=="complete");
   const all=activeCrew();
   const dep=crewCounts(all.filter(c=>jobsOf(c).length));
-  const flags=jobs.filter(j=>!ratioOn(j.id).ok);
-  const noFm=jobs.filter(j=>!(j.foreman||"").trim() && !foremenOn(j.id).length);
+  const over=jobs.filter(j=>!ratioOn(j.id).ok);
+  const noFm=jobs.filter(j=>!foremanOf(j));
+  const twoFm=jobs.filter(needsLead);
   const horizon=addDays(TODAY,14);
   const crit=SU_MARKS.filter(m=>m.kind==="critical"&&m.date>=TODAY&&m.date<=horizon);
   const todays=marksOnDay(TODAY).sort((a,b)=>(a.kind==="critical"?-1:1)-(b.kind==="critical"?-1:1));
 
   let h=`<div class="sv-stats">
-    <div class="sv-stat acc"><div class="k">Jobs running</div><div class="v">${jobs.filter(j=>j.status!=="upcoming").length}</div><div class="m">${jobs.filter(j=>j.status==="upcoming").length} upcoming</div></div>
-    <div class="sv-stat ok"><div class="k">Crew deployed</div><div class="v">${dep.jl+dep.app}</div><div class="m">${dep.fm} FM · ${dep.jw} JW · ${dep.app} APP</div></div>
-    <div class="sv-stat ${unassigned().length?"warn":""}"><div class="k">Unassigned</div><div class="v">${unassigned().length}</div><div class="m">on the bench</div></div>
-    <div class="sv-stat ${noFm.length?"warn":"ok"}"><div class="k">No foreman</div><div class="v">${noFm.length}</div><div class="m">${noFm.length?"jobs need one":"every job covered"}</div></div>
-    <div class="sv-stat ${flags.length?"crit":"ok"}"><div class="k">Ratio flags</div><div class="v">${flags.length}</div><div class="m">${flags.length?"needs journeymen":"all jobs legal"}</div></div>
-    <div class="sv-stat ${crit.length?"crit":""}"><div class="k">Critical days</div><div class="v">${crit.length}</div><div class="m">next 14 days</div></div>
+    <div class="sv-stat acc"><div class="k">Jobs going</div><div class="v">${jobs.filter(j=>j.status!=="upcoming").length}</div><div class="m">${jobs.filter(j=>j.status==="upcoming").length} coming up</div></div>
+    <div class="sv-stat ok"><div class="k">On jobs</div><div class="v">${dep.jl+dep.app}</div><div class="m">${dep.fm} FM · ${dep.jw} JW · ${dep.app} APP</div></div>
+    <div class="sv-stat ${unassigned().length?"warn":""}"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">no job yet</div></div>
+    ${crit.length?`<div class="sv-stat crit"><div class="k">Big days</div><div class="v">${crit.length}</div><div class="m">next 2 weeks</div></div>`:""}
+    ${over.length?`<div class="sv-stat crit"><div class="k">Over ratio</div><div class="v">${over.length}</div><div class="m">needs journeymen</div></div>`:""}
   </div>`;
 
-  // what needs attention right now
+  // what needs doing right now — empty most days, and that is the point
   const attention=[];
-  flags.forEach(j=>{ const r=ratioOn(j.id);
-    attention.push(`<div class="markrow"><span class="chip crit"><i class="dot"></i>Ratio</span>
-      <span><span class="jobno">${esc(j.id)}</span> <span class="muted">${esc(jobNameFor(j.id))}</span> —
-      ${r.over} apprentice${r.over===1?"":"s"} over. Needs ${r.needJw} more journeyman${r.needJw===1?"":"men"}.</span></div>`); });
-  /* every job is run by a foreman, so a job without one is worth seeing first thing */
+  shortfalls().slice(0,5).forEach(s=>{
+    attention.push(`<div class="markrow" data-svjob="${esc(s.job)}" style="cursor:pointer">
+      <span class="chip crit"><i class="dot"></i>${s.short} short</span>
+      <span><span class="jobno">${esc(s.job)}</span> <span class="muted">${esc(jobNameFor(s.job))}</span> —
+      the foreman asked for ${s.need} ${s.week===0?"this week":"next week"}, ${s.have} on it now.</span></div>`); });
   noFm.forEach(j=>{
-    attention.push(`<div class="markrow"><span class="chip warn"><i class="dot"></i>Foreman</span>
+    attention.push(`<div class="markrow" data-svjob="${esc(j.id)}" style="cursor:pointer">
+      <span class="chip warn"><i class="dot"></i>Foreman</span>
+      <span><span class="jobno">${esc(j.id)}</span> <span class="muted">${esc(jobNameFor(j.id))}</span> — nobody is running this job yet.</span></div>`); });
+  twoFm.forEach(j=>{
+    attention.push(`<div class="markrow" data-svjob="${esc(j.id)}" style="cursor:pointer">
+      <span class="chip warn"><i class="dot"></i>Who runs it</span>
       <span><span class="jobno">${esc(j.id)}</span> <span class="muted">${esc(jobNameFor(j.id))}</span> —
-      nobody is running this job yet.</span></div>`); });
+      ${foremenOn(j.id).length} foremen on this job. Pick the one running it.</span></div>`); });
+  over.forEach(j=>{ const r=ratioOn(j.id);
+    attention.push(`<div class="markrow" data-svjob="${esc(j.id)}" style="cursor:pointer">
+      <span class="chip crit"><i class="dot"></i>Over ratio</span>
+      <span><span class="jobno">${esc(j.id)}</span> <span class="muted">${esc(jobNameFor(j.id))}</span> —
+      ${r.over} too many apprentices. Needs ${r.needJw} more journeyman${r.needJw===1?"":"men"}.</span></div>`); });
   todays.forEach(m=>{ attention.push(`<div class="markrow"><span class="when">Today</span>${markHTML(m,true)}
       <span class="muted">${esc(jobNameFor(m.job))}</span></div>`); });
 
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Needs attention</h2><span class="sub">${attention.length} item${attention.length===1?"":"s"}</span></div>
-    <div class="sv-pb">${attention.length?attention.join(""):`<div class="sv-empty">Nothing flagged. Every job has a foreman, every job is in ratio, and no day is marked today.</div>`}</div></div>`;
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Needs you</h2>${attention.length?`<span class="sub">${attention.length}</span>`:""}</div>
+    <div class="sv-pb">${attention.length?attention.join(""):`<div class="sv-empty">Nothing to deal with. Every job has someone running it and nothing is flagged for today.</div>`}</div></div>`;
 
-  // the board itself
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Jobs</h2><span class="sub">manpower · ratio · next flag</span></div>
-    <div class="sv-tw"><table class="sv-t"><thead><tr>
-      <th>Job</th><th>Foreman</th><th>Project manager</th><th>Crew</th><th>Apprentice ratio</th><th>Start</th><th>Next flag</th>
+  // the board itself — job, who runs it, how many people, what is coming
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Jobs</h2><span class="sub">tap one to open it</span></div>
+    <div class="sv-tw"><table class="sv-t stack"><thead><tr>
+      <th>Job</th><th>Runs it</th><th>Crew</th><th>Starts</th><th>Coming up</th>
     </tr></thead><tbody>`;
-  if(!jobs.length) h+=`<tr><td colspan="7"><div class="sv-empty">No jobs yet. Add one on the Jobs tab.</div></td></tr>`;
+  if(!jobs.length) h+=`<tr><td colspan="5"><div class="sv-empty">No jobs yet. Add one on the Jobs tab.</div></td></tr>`;
   jobs.forEach(j=>{
-    const c=countsOn(j.id), r=ratioFor(c.jl,c.app), nx=nextMarkFor(j.id);
+    const c=countsOn(j.id), r=ratioFor(c.jl,c.app), nx=nextMarkFor(j.id), lead=foremanOf(j);
     h+=`<tr class="row" data-svjob="${esc(j.id)}">
       <td><div class="jobno">${esc(j.id)}</div><div class="jobnm">${esc(jobNameFor(j.id)||"—")}</div></td>
-      <td>${foremanOf(j)?esc(foremanOf(j)):`<span class="chip warn"><i class="dot"></i>None</span>`}</td>
-      <td>${j.pm?esc(j.pm):`<span class="muted">—</span>`}</td>
-      <td>${splitHTML(c)}</td>
-      <td>${ratioMeter(r)}</td>
-      <td class="num muted">${j.startTime?esc(prettyTime(j.startTime)):"—"}</td>
-      <td>${nx?`<span class="when muted num" style="margin-right:6px">${esc(relDay(nx.date))}</span>${markHTML(nx,false)}`:`<span class="muted">—</span>`}</td>
+      <td data-l="Runs it">${lead?esc(lead):`<span class="chip warn"><i class="dot"></i>Nobody</span>`}</td>
+      <td data-l="Crew">${splitHTML(c)}${r.ok?"":` <span class="chip crit"><i class="dot"></i>Over ratio</span>`}</td>
+      <td data-l="Starts" class="num muted">${j.startTime?esc(prettyTime(j.startTime)):"—"}</td>
+      <td data-l="Coming up">${nx?`<span class="when muted num" style="margin-right:6px">${esc(relDay(nx.date))}</span>${markHTML(nx,false)}`:`<span class="muted">—</span>`}</td>
     </tr>`;
   });
   h+=`</tbody></table></div></div>`;
@@ -356,21 +424,20 @@ function renderJobList(){
   const jobs=sortedJobs();
   let h=`<div class="sv-panel"><div class="sv-ph"><h2>Jobs</h2>
       <button class="btn sm" id="svAddJob">+ Add job</button></div>
-    <div class="sv-tw"><table class="sv-t"><thead><tr>
-      <th>Job</th><th>Status</th><th>Foreman</th><th>Project manager</th><th>Crew</th><th>Ratio</th><th>Address</th>
+    <div class="sv-tw"><table class="sv-t stack"><thead><tr>
+      <th>Job</th><th>Status</th><th>Runs it</th><th>Project manager</th><th>Crew</th><th>Address</th>
     </tr></thead><tbody>`;
-  if(!jobs.length) h+=`<tr><td colspan="7"><div class="sv-empty">No jobs yet. Add the first one.</div></td></tr>`;
+  if(!jobs.length) h+=`<tr><td colspan="6"><div class="sv-empty">No jobs yet. Add the first one.</div></td></tr>`;
   jobs.forEach(j=>{
     const c=countsOn(j.id), r=ratioFor(c.jl,c.app);
     const st=(STATUSES.find(s=>s[0]===(j.status||"active"))||STATUSES[0])[1];
     h+=`<tr class="row" data-svjob="${esc(j.id)}">
       <td><div class="jobno">${esc(j.id)}</div><div class="jobnm">${esc(jobNameFor(j.id)||"—")}</div></td>
-      <td><span class="chip ${j.status==="complete"?"dim":j.status==="upcoming"?"acc":"ok"}"><i class="dot"></i>${st}</span></td>
-      <td>${foremanOf(j)?esc(foremanOf(j)):`<span class="chip warn"><i class="dot"></i>None</span>`}</td>
-      <td>${j.pm?esc(j.pm):`<span class="muted">—</span>`}</td>
-      <td>${splitHTML(c)}</td>
-      <td>${ratioChip(r)}</td>
-      <td class="addr">${j.address?esc(j.address):`<span class="muted">—</span>`}</td>
+      <td data-l="Status"><span class="chip ${j.status==="complete"?"dim":j.status==="upcoming"?"acc":"ok"}"><i class="dot"></i>${st}</span></td>
+      <td data-l="Runs it">${foremanOf(j)?esc(foremanOf(j)):`<span class="chip warn"><i class="dot"></i>Nobody</span>`}</td>
+      <td data-l="PM">${j.pm?esc(j.pm):`<span class="muted">—</span>`}</td>
+      <td data-l="Crew">${splitHTML(c)}${r.ok?"":` <span class="chip crit"><i class="dot"></i>Over ratio</span>`}</td>
+      <td data-l="Address" class="addr">${j.address?esc(j.address):`<span class="muted">—</span>`}</td>
     </tr>`;
   });
   h+=`</tbody></table></div></div>`;
@@ -388,28 +455,35 @@ function renderJobDetail(num){
   const mk=marksOn(num).filter(m=>m.date>=addDays(TODAY,-7));
 
   let h=`<button class="sv-back" id="svBack">‹ All jobs</button>`;
+  const lead=foremanOf(j);
   h+=`<div class="sv-panel"><div class="sv-ph">
       <div><h2>${esc(j.id)}</h2><span class="sub">${esc(jobNameFor(num)||"no project name")}</span></div>
-      ${ratioChip(r)}</div></div>`;
+      ${lead?`<span class="chip ok"><i class="dot"></i>${esc(lead)} runs it</span>`
+            :`<span class="chip warn"><i class="dot"></i>Nobody runs it yet</span>`}</div></div>`;
+
+  /* Only asked once there is more than one foreman to choose between. */
+  const choices=foremanChoices(j);
+  if(choices.length>1){
+    h+=`<div class="sv-panel"><div class="sv-ph"><h2>Who runs this job?</h2>
+        ${needsLead(j)?`<span class="chip warn"><i class="dot"></i>Needs picking</span>`:""}</div>
+      <div class="sv-pb"><div class="pickrow">${choices.map(n=>
+        `<button type="button" class="pick${nameKey(n)===nameKey(lead)?" on":""}" data-svlead="${esc(n)}">${esc(n)}</button>`).join("")}</div></div></div>`;
+  }
 
   h+=`<div class="sv-cols"><div>`;
 
   /* --- crew panel --- */
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Manpower</h2>
+  /* The ratio is nearly always fine, so it only speaks up when it isn't. */
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Crew</h2>
       ${splitHTML(c)}</div>
-    <div class="sv-pb">
-      ${ratioMeter(r)}
-      <div style="margin-top:10px;font-size:12.5px;color:var(--ink-dim)">${
-        r.ok ? (r.app===0&&r.jw===0 ? "No one assigned yet."
-              : r.headroom>0 ? `Room for <b style="color:var(--ink)">${r.headroom}</b> more apprentice${r.headroom===1?"":"s"} at this journeyman count.`
-              : `At the limit. One more journeyman${r.jw>=4?"":""} is needed before another apprentice.`)
-            : `<span style="color:var(--crit)">Over ratio by ${r.over}. Add ${r.needJw} journeyman${r.needJw===1?"":"men"} or move ${r.over} apprentice${r.over===1?"":"s"} off this job.</span>` }</div>
-    </div>
+    ${r.ok?"":`<div class="sv-pb"><div class="sv-warn">Over ratio by ${r.over}. Add ${r.needJw} more journeyman${r.needJw===1?"":"men"}, or move ${r.over} apprentice${r.over===1?"":"s"} to another job.</div></div>`}
     <div class="sv-tw"><table class="sv-t" style="min-width:420px"><tbody>`;
   if(!crew.length) h+=`<tr><td><div class="sv-empty">Nobody assigned to this job yet.</div></td></tr>`;
   crew.forEach(p=>{
+    const runs = isFm(p) && nameKey(p.name)===nameKey(lead);
     h+=`<tr><td style="width:34px">${clsBadge(p)}</td>
-      <td><b>${esc(p.name)}</b>${p.address?`<div class="addr">${esc(p.address)}</div>`:""}</td>
+      <td><b>${esc(p.name)}</b>${runs?` <span class="chip ok sm"><i class="dot"></i>Runs it</span>`:""}
+        ${p.address?`<div class="addr">${esc(p.address)}</div>`:""}</td>
       <td style="width:92px;text-align:right"><button class="btn ghost sm" data-svunassign="${esc(p.id)}" title="Take off this job">Remove</button></td></tr>`;
   });
   h+=`</tbody></table></div>
@@ -480,22 +554,66 @@ function renderCrew(){
   </div>`;
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>Crew roster</h2>
       <button class="btn sm" id="svAddCrew">+ Add person</button></div>
-    <div class="sv-tw"><table class="sv-t"><thead><tr>
-      <th>Class</th><th>Name</th><th>Assigned to</th><th>Address</th><th></th>
+    <div class="sv-tw"><table class="sv-t stack"><thead><tr>
+      <th>Class</th><th>Name</th><th>On</th><th>Address</th><th></th>
     </tr></thead><tbody>`;
   if(!all.length) h+=`<tr><td colspan="5"><div class="sv-empty">No one on the roster yet. Add your first crew member.</div></td></tr>`;
   all.forEach(p=>{
     h+=`<tr class="row" data-svcrew="${esc(p.id)}">
-      <td>${clsBadge(p)}</td>
+      <td style="width:34px">${clsBadge(p)}</td>
       <td><b>${esc(p.name)}</b>${p.notes?`<div class="jobnm">${esc(p.notes)}</div>`:""}</td>
-      <td>${jobsOf(p).length
+      <td data-l="On">${jobsOf(p).length
         ? jobsOf(p).map(n=>`<div><span class="jobno">${esc(n)}</span> <span class="muted">${esc(jobNameFor(n))}</span></div>`).join("")
         : `<span class="chip warn"><i class="dot"></i>Bench</span>`}</td>
-      <td class="addr">${p.address?esc(p.address):`<span class="muted">—</span>`}</td>
-      <td style="width:60px;text-align:right"><span class="muted">Edit ›</span></td>
+      <td data-l="Lives" class="addr">${p.address?esc(p.address):`<span class="muted">—</span>`}</td>
+      <td data-l="" style="width:60px;text-align:right"><span class="muted">Edit ›</span></td>
     </tr>`;
   });
   h+=`</tbody></table></div></div>`;
+  $("svMain").innerHTML=h;
+}
+
+/* ---------------- ASKED FOR ----------------
+   Straight off the foremen's look-aheads: how many people each job needs, week by week, next to
+   how many are on it now. This is the whole point of the page — plan the weeks ahead. */
+function renderAsked(){
+  const {byJob,who}=askedByJob();
+  const weeks=askWeeks();
+  const jobs=Object.keys(byJob).sort();
+  const short=shortfalls();
+
+  let h="";
+  if(short.length){
+    h+=`<div class="sv-panel"><div class="sv-ph"><h2>Short of people</h2><span class="sub">${short.length}</span></div>
+      <div class="sv-pb">${short.map(s=>`<div class="markrow" data-svjob="${esc(s.job)}" style="cursor:pointer">
+        <span class="chip crit"><i class="dot"></i>${s.short} short</span>
+        <span><span class="jobno">${esc(s.job)}</span> <span class="muted">${esc(jobNameFor(s.job))}</span> —
+        ${s.week===0?"this week":"next week"} needs <b>${s.need}</b>, ${s.have} on it now.</span></div>`).join("")}</div></div>`;
+  }
+
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>What the foremen asked for</h2>
+      <span class="sub">biggest day of each week</span></div>`;
+  if(!jobs.length){
+    h+=`<div class="sv-pb"><div class="sv-empty">Nothing yet. These numbers come straight off the foremen's look-aheads — they fill in how many people each job needs each day, and it shows up here.</div></div>`;
+  } else {
+    h+=`<div class="sv-tw"><table class="sv-t stack"><thead><tr><th>Job</th>
+      ${weeks.map((m,i)=>`<th>${i===0?"This week":i===1?"Next week":"Week after"}<div class="muted num" style="font-weight:400">${esc(shortDate(m))}</div></th>`).join("")}
+      <th>On it now</th></tr></thead><tbody>`;
+    jobs.forEach(job=>{
+      const have=crewOn(job).length;
+      h+=`<tr class="row" data-svjob="${esc(job)}">
+        <td><div class="jobno">${esc(job)}</div><div class="jobnm">${esc(jobNameFor(job)||"—")}</div>
+          <div class="addr">asked by ${esc((who[job]||[]).filter(Boolean).join(", ")||"a foreman")}</div></td>
+        ${weeks.map((m,i)=>{ const need=peakInWeek(byJob[job],m);
+          const gap=need-have;
+          return `<td data-l="${i===0?"This week":i===1?"Next week":"Week after"}">
+            <b class="num" style="font-size:16px">${need||"—"}</b>
+            ${need&&gap>0?`<span class="chip crit"><i class="dot"></i>${gap} short</span>`:""}</td>`; }).join("")}
+        <td data-l="On it now"><span class="num">${have}</span></td></tr>`;
+    });
+    h+=`</tbody></table></div>`;
+  }
+  h+=`</div>`;
   $("svMain").innerHTML=h;
 }
 
@@ -684,6 +802,8 @@ document.addEventListener("click", e=>{
   if(dm){ e.stopPropagation(); delMark(dm.dataset.svdelmark).then(render);
     if($("svModal").classList.contains("show")) closeModal(); return; }
 
+  const ld=e.target.closest("[data-svlead]");
+  if(ld){ e.stopPropagation(); setLeadForeman(viewJob, ld.dataset.svlead); return; }
   const um=e.target.closest("[data-svunassign]");
   if(um){ e.stopPropagation(); const p=SU_CREW.find(x=>x.id===um.dataset.svunassign);
     if(p && viewJob){ const left=jobsOf(p).filter(n=>n!==viewJob);
