@@ -124,28 +124,41 @@ function startSync(){
   setTimeout(()=>{ if(!loaded.jobs||!loaded.crew||!loaded.marks){ loaded={jobs:true,crew:true,marks:true}; render(); } }, 4000);
 }
 
-/* ---------- writes ---------- */
-function saveJob(j){ if(!fbReady) return Promise.resolve();
+/* ---------- writes ----------
+   The change goes into the on-screen list first, then to Firestore. The Firestore promise only
+   settles once the server has the write, which on a phone with a weak signal can take a while —
+   waiting on it is what made a new job or crew member not show up until the page was refreshed.
+   The snapshot that comes back later simply confirms what is already on screen. */
+function upsertLocal(list,rec){ const i=list.findIndex(x=>x.id===rec.id);
+  if(i<0) list.push({...rec}); else list[i]={...list[i],...rec}; }
+function dropLocal(list,id){ const i=list.findIndex(x=>x.id===id); if(i>=0) list.splice(i,1); }
+function saveJob(j){ upsertLocal(SU_JOBS,j); render();
+  if(!fbReady) return Promise.resolve();
   const {id,...rest}=j; return setDoc(doc(db,"suJobs",id),{...rest,updatedAt:serverTimestamp()})
     .catch(e=>{ fbNote(e,"saveJob"); toast("Couldn't save"); }); }
-function saveCrew(c){ if(!fbReady) return Promise.resolve();
+function saveCrew(c){ upsertLocal(SU_CREW,c); render();
+  if(!fbReady) return Promise.resolve();
   const {id,...rest}=c; return setDoc(doc(db,"suCrew",id),{...rest,updatedAt:serverTimestamp()})
     .catch(e=>{ fbNote(e,"saveCrew"); toast("Couldn't save"); }); }
-function saveMark(m){ if(!fbReady) return Promise.resolve();
+function saveMark(m){ upsertLocal(SU_MARKS,m); render();
+  if(!fbReady) return Promise.resolve();
   const {id,...rest}=m; return setDoc(doc(db,"suMarks",id),{...rest,updatedAt:serverTimestamp()})
     .catch(e=>{ fbNote(e,"saveMark"); toast("Couldn't save"); }); }
 /* Every job is run by a foreman, so putting someone classed Foreman on a job fills that job's
    foreman line in for you. The line stays editable by hand, for a foreman who isn't on the roster. */
 function syncForeman(rec){
-  if(!isFm(rec) || !rec.job) return Promise.resolve(false);
-  const j=jobByNum(rec.job);
-  if(!j || (j.foreman||"").trim()===rec.name) return Promise.resolve(false);
-  j.foreman=rec.name;
-  return saveJob(j).then(()=>true);
+  if(!isFm(rec)) return Promise.resolve(false);
+  const ps=[];
+  jobsOf(rec).forEach(num=>{ const j=jobByNum(num);
+    if(j && (j.foreman||"").trim()!==rec.name){ j.foreman=rec.name; ps.push(saveJob(j)); } });
+  return Promise.all(ps);
 }
-const delCrew = id => fbReady ? deleteDoc(doc(db,"suCrew",id)).catch(e=>fbNote(e,"delCrew")) : Promise.resolve();
-const delMark = id => fbReady ? deleteDoc(doc(db,"suMarks",id)).catch(e=>fbNote(e,"delMark")) : Promise.resolve();
-const delJob  = id => fbReady ? deleteDoc(doc(db,"suJobs",id)).catch(e=>fbNote(e,"delJob"))  : Promise.resolve();
+const delCrew = id => { dropLocal(SU_CREW,id); render();
+  return fbReady ? deleteDoc(doc(db,"suCrew",id)).catch(e=>fbNote(e,"delCrew")) : Promise.resolve(); };
+const delMark = id => { dropLocal(SU_MARKS,id); render();
+  return fbReady ? deleteDoc(doc(db,"suMarks",id)).catch(e=>fbNote(e,"delMark")) : Promise.resolve(); };
+const delJob  = id => { dropLocal(SU_JOBS,id); render();
+  return fbReady ? deleteDoc(doc(db,"suJobs",id)).catch(e=>fbNote(e,"delJob")) : Promise.resolve(); };
 
 /* ---------- the apprentice ratio ----------
    First 4 apprentices: 1 journeyman each. Each apprentice beyond 4: 3 more journeymen. */
@@ -173,8 +186,15 @@ function ratioChip(r){
 
 /* ---------- derived ---------- */
 const activeCrew   = () => SU_CREW.filter(c=>c.active!==false);
-const crewOn       = num => activeCrew().filter(c=>c.job===num);
-const unassigned   = () => activeCrew().filter(c=>!c.job);
+/* One person, one row on the roster — but they can be on more than one job. Older records held
+   a single `job`, so those are read as a one-job list. */
+const jobsOf       = c => Array.isArray(c&&c.jobs) ? c.jobs.filter(Boolean)
+                        : ((c&&c.job) ? [c.job] : []);
+/* names are matched loosely, so "Rolly  Banks" and "rolly banks" are the same man */
+const nameKey      = n => String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+const crewByName   = (n,skipId) => activeCrew().find(c=>c.id!==skipId && nameKey(c.name)===nameKey(n));
+const crewOn       = num => activeCrew().filter(c=>jobsOf(c).includes(num));
+const unassigned   = () => activeCrew().filter(c=>!jobsOf(c).length);
 /* fm / jw / app split, plus jl = journey-level (foremen + journeymen), which is the number the
    apprentice ratio is measured against. */
 const crewCounts   = list => { const fm=list.filter(isFm).length, app=list.filter(isApp).length;
@@ -276,7 +296,7 @@ function render(){
 function renderBoard(){
   const jobs=sortedJobs().filter(j=>j.status!=="complete");
   const all=activeCrew();
-  const dep=crewCounts(all.filter(c=>c.job));
+  const dep=crewCounts(all.filter(c=>jobsOf(c).length));
   const flags=jobs.filter(j=>!ratioOn(j.id).ok);
   const noFm=jobs.filter(j=>!(j.foreman||"").trim() && !foremenOn(j.id).length);
   const horizon=addDays(TODAY,14);
@@ -361,7 +381,10 @@ function renderJobDetail(num){
   const j=jobByNum(num);
   if(!j){ viewJob=null; return renderJobList(); }
   const crew=crewOn(num).sort((a,b)=>(clsRank(a)-clsRank(b))||(a.name<b.name?-1:1));
-  const c=countsOn(num), r=ratioFor(c.jl,c.app), bench=unassigned();
+  const c=countsOn(num), r=ratioFor(c.jl,c.app);
+  /* anyone not already on this job can be added to it — people can run or work more than one */
+  const avail=activeCrew().filter(x=>!jobsOf(x).includes(num))
+    .sort((a,b)=>(clsRank(a)-clsRank(b))||(a.name<b.name?-1:1));
   const mk=marksOn(num).filter(m=>m.date>=addDays(TODAY,-7));
 
   let h=`<button class="sv-back" id="svBack">‹ All jobs</button>`;
@@ -387,14 +410,16 @@ function renderJobDetail(num){
   crew.forEach(p=>{
     h+=`<tr><td style="width:34px">${clsBadge(p)}</td>
       <td><b>${esc(p.name)}</b>${p.address?`<div class="addr">${esc(p.address)}</div>`:""}</td>
-      <td style="width:92px;text-align:right"><button class="btn ghost sm" data-svunassign="${esc(p.id)}">Remove</button></td></tr>`;
+      <td style="width:92px;text-align:right"><button class="btn ghost sm" data-svunassign="${esc(p.id)}" title="Take off this job">Remove</button></td></tr>`;
   });
   h+=`</tbody></table></div>
     <div class="sv-pb" style="border-top:1px solid var(--line-soft)">
-      ${bench.length?`<div class="fld"><label>Assign from the bench</label>
+      ${avail.length?`<div class="fld"><label>Put someone on this job</label>
         <select class="sel" id="svAssignPick"><option value="">Choose someone…</option>
-        ${bench.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} — ${CLS[clsOf(p)].lbl}</option>`).join("")}</select></div>`
-      :`<div style="font-size:12.5px;color:var(--ink-faint);margin-bottom:10px">Everyone on the roster is already assigned.</div>`}
+        ${avail.map(p=>{ const other=jobsOf(p);
+          return `<option value="${esc(p.id)}">${esc(p.name)} — ${CLS[clsOf(p)].lbl}${other.length?` (already on ${esc(other.join(", "))})`:" (bench)"}</option>`;
+        }).join("")}</select></div>`
+      :`<div style="font-size:12.5px;color:var(--ink-faint);margin-bottom:10px">Everyone on the roster is already on this job.</div>`}
       <div class="acts"><button class="btn ghost sm" id="svNewCrewHere">+ Add someone new</button></div>
     </div></div>`;
 
@@ -436,8 +461,9 @@ function renderJobDetail(num){
   wirePicker("jdForeman"); wirePicker("jdPm");
   const pick=$("svAssignPick");
   if(pick) pick.onchange=()=>{ const p=SU_CREW.find(x=>x.id===pick.value); if(!p) return;
-    p.job=num; saveCrew(p).then(()=>syncForeman(p)).then(render);
-    toast(isFm(p)?`${p.name} is now foreman on ${num}`:`${p.name} → ${num}`); };
+    const rec={...p, jobs:[...new Set([...jobsOf(p),num])]}; delete rec.job;
+    saveCrew(rec).then(()=>syncForeman(rec)).then(render);
+    toast(isFm(rec)?`${p.name} is now foreman on ${num}`:`${p.name} → ${num}`); };
   if($("svNewCrewHere")) $("svNewCrewHere").onclick=()=>crewModal(null,num);
 }
 
@@ -462,7 +488,9 @@ function renderCrew(){
     h+=`<tr class="row" data-svcrew="${esc(p.id)}">
       <td>${clsBadge(p)}</td>
       <td><b>${esc(p.name)}</b>${p.notes?`<div class="jobnm">${esc(p.notes)}</div>`:""}</td>
-      <td>${p.job?`<span class="jobno">${esc(p.job)}</span> <span class="muted">${esc(jobNameFor(p.job))}</span>`:`<span class="chip warn"><i class="dot"></i>Bench</span>`}</td>
+      <td>${jobsOf(p).length
+        ? jobsOf(p).map(n=>`<div><span class="jobno">${esc(n)}</span> <span class="muted">${esc(jobNameFor(n))}</span></div>`).join("")
+        : `<span class="chip warn"><i class="dot"></i>Bench</span>`}</td>
       <td class="addr">${p.address?esc(p.address):`<span class="muted">—</span>`}</td>
       <td style="width:60px;text-align:right"><span class="muted">Edit ›</span></td>
     </tr>`;
@@ -540,8 +568,10 @@ function jobModal(){
 /* add / edit a crew member */
 function crewModal(id, presetJob){
   const p = id ? SU_CREW.find(x=>x.id===id) : null;
-  const jobOpts = SU_JOBS.slice().sort((a,b)=>a.id<b.id?-1:1)
-    .map(j=>`<option value="${esc(j.id)}"${(p?p.job:presetJob||"")===j.id?" selected":""}>${esc(j.id)} — ${esc(jobNameFor(j.id))}</option>`).join("");
+  /* One person is one row on the roster, so jobs are a set of toggles rather than one choice:
+     a foreman can run several jobs without being added to the list twice. */
+  const chosen = new Set(p ? jobsOf(p) : (presetJob?[presetJob]:[]));
+  const allJobs = SU_JOBS.slice().sort((a,b)=>a.id<b.id?-1:1);
   const cls0 = clsOf(p);
   openModal(p?"Edit crew member":"Add crew member", `
     <div class="fld"><label>Name</label>
@@ -549,8 +579,11 @@ function crewModal(id, presetJob){
     <div class="fld"><label>Classification</label>
       <div class="seg three" id="mcCls">${Object.keys(CLS).map(k=>
         `<button data-cls="${k}" class="${cls0===k?"on":""}">${CLS[k].lbl}</button>`).join("")}</div></div>
-    <div class="fld"><label>Assigned job</label>
-      <select class="sel" id="mcJob"><option value="">Unassigned — on the bench</option>${jobOpts}</select></div>
+    <div class="fld"><label>Jobs <span class="muted" style="text-transform:none;letter-spacing:0">(tap to add or remove — one person can be on several)</span></label>
+      ${allJobs.length?`<div class="pickrow" id="mcJobs">${allJobs.map(j=>
+          `<button type="button" class="pick${chosen.has(j.id)?" on":""}" data-mcjob="${esc(j.id)}">${esc(j.id)}${jobNameFor(j.id)?` · ${esc(jobNameFor(j.id))}`:""}</button>`).join("")}</div>
+        <div class="pick-none" id="mcJobsNote"></div>`
+        :`<div class="pick-none">No jobs on the board yet. Add one on the Jobs tab first.</div>`}</div>
     <div class="fld"><label>Home address <span class="muted" style="text-transform:none;letter-spacing:0">(optional)</span></label>
       <input class="in" id="mcAddr" value="${esc(p?p.address||"":"")}" placeholder="Street, city"></div>
     <div class="fld"><label>Notes</label>
@@ -558,15 +591,38 @@ function crewModal(id, presetJob){
     <div class="acts"><button class="btn" id="mcSave" style="flex:1">${p?"Save":"Add to roster"}</button>
       ${p?`<button class="btn danger" id="mcDel">Remove</button>`:""}</div>`, ()=>{
     wirePicker("mcName");
+    const note=$("mcJobsNote");
+    const drawJobs=()=>{ if(note) note.textContent = chosen.size
+        ? `On ${chosen.size} job${chosen.size===1?"":"s"}: ${[...chosen].join(", ")}`
+        : "Not on a job yet — they'll sit on the bench."; };
+    if($("mcJobs")) $("mcJobs").querySelectorAll("[data-mcjob]").forEach(b=>b.onclick=()=>{
+      const n=b.dataset.mcjob;
+      if(chosen.has(n)) chosen.delete(n); else chosen.add(n);
+      b.classList.toggle("on",chosen.has(n)); drawJobs(); });
+    drawJobs();
     let cls = cls0;
     $("mcCls").querySelectorAll("[data-cls]").forEach(b=>b.onclick=()=>{ cls=b.dataset.cls;
       $("mcCls").querySelectorAll("[data-cls]").forEach(x=>x.classList.toggle("on",x===b)); });
     $("mcSave").onclick=()=>{
       const name=$("mcName").value.trim(); if(!name){ toast("Enter a name"); return; }
-      const rec={ id:p?p.id:rid(), name, cls, job:$("mcJob").value,
-                  address:$("mcAddr").value.trim(), notes:$("mcNotes").value.trim(), active:true };
+      const addr=$("mcAddr").value.trim(), notes=$("mcNotes").value.trim();
+      /* Somebody already on the roster under this name is the same person, so fold the two
+         together — add the jobs to the row that's already there instead of making a second one. */
+      const dup=crewByName(name, p?p.id:null);
+      if(dup){
+        const rec={ ...dup, name:dup.name, cls,
+                    jobs:[...new Set([...jobsOf(dup),...chosen])],
+                    address:addr||dup.address||"", notes:notes||dup.notes||"", active:true };
+        delete rec.job;
+        if(p) delCrew(p.id);
+        saveCrew(rec).then(()=>syncForeman(rec)).then(render); closeModal();
+        toast(`${dup.name} is already on the roster — updated that one instead of adding a second.`);
+        return;
+      }
+      const rec={ id:p?p.id:rid(), name, cls, jobs:[...chosen], address:addr, notes, active:true };
+      const fmJobs=isFm(rec)?rec.jobs:[];
       saveCrew(rec).then(()=>syncForeman(rec)).then(render); closeModal();
-      toast(isFm(rec)&&rec.job ? `${name} is foreman on ${rec.job}` : (p?"Saved":`${name} added`));
+      toast(fmJobs.length ? `${name} is foreman on ${fmJobs.join(", ")}` : (p?"Saved":`${name} added`));
     };
     if($("mcDel")) $("mcDel").onclick=()=>{ if(!confirm(`Remove ${p.name} from the roster?`)) return;
       delCrew(p.id).then(render); closeModal(); toast("Removed"); };
@@ -630,7 +686,10 @@ document.addEventListener("click", e=>{
 
   const um=e.target.closest("[data-svunassign]");
   if(um){ e.stopPropagation(); const p=SU_CREW.find(x=>x.id===um.dataset.svunassign);
-    if(p){ p.job=""; saveCrew(p).then(render); toast(`${p.name} → bench`); } return; }
+    if(p && viewJob){ const left=jobsOf(p).filter(n=>n!==viewJob);
+      const rec={...p, jobs:left}; delete rec.job;
+      saveCrew(rec).then(render);
+      toast(left.length?`${p.name} off ${viewJob}`:`${p.name} → bench`); } return; }
 
   const am=e.target.closest("[data-svaddmark]");
   if(am){ markModal(am.dataset.svaddmark,null); return; }
@@ -641,7 +700,7 @@ document.addEventListener("click", e=>{
   const dj=e.target.closest("[data-svdeljob]");
   if(dj){ const id=dj.dataset.svdeljob;
     if(!confirm(`Delete job ${id}? Crew assigned to it go back to the bench.`)) return;
-    crewOn(id).forEach(p=>{ p.job=""; saveCrew(p); });
+    crewOn(id).forEach(p=>{ const rec={...p, jobs:jobsOf(p).filter(n=>n!==id)}; delete rec.job; saveCrew(rec); });
     delJob(id).then(()=>{ viewJob=null; render(); }); toast("Job deleted"); return; }
 
   const cr=e.target.closest("[data-svcrew]"); if(cr){ crewModal(cr.dataset.svcrew); return; }

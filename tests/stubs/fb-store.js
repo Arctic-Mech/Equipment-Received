@@ -62,6 +62,9 @@ export async function setDoc(ref, data){
   killIfAsked();
   window.__WRITES = window.__WRITES || [];
   window.__WRITES.push({op:"set", coll:ref.__coll, id:ref.__id, data});
+  // __STALL is a phone on a weak signal: the write is queued, but it is neither echoed back as a
+  // snapshot nor ever acknowledged. The page has to show the change on its own.
+  if(window.__STALL) return new Promise(()=>{});
   echo(ref.__coll, ref.__id, data);
   return;
 }
