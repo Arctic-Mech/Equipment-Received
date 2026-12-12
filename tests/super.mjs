@@ -71,12 +71,50 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
     chk(errs.length===0,"page errors: "+errs.join(" | "));
     await p.close();
   }
-  // and nothing anywhere else in the app points at it
+  // the markup is never shipped in the page itself — only app.js builds the tab, for Jaren
   const fs=await import("node:fs"); const path=await import("node:path");
   const root=path.resolve(new URL(".",import.meta.url).pathname,"..");
-  for(const f of ["index.html","app.js","lookahead.html","lookahead.js"]){
+  for(const f of ["index.html","lookahead.html","lookahead.js"]){
     const src=fs.readFileSync(path.join(root,f),"utf8");
-    chk(!/super\.html/.test(src),`${f} mentions super.html — the page must leave no trace`);
+    chk(!/super\.html/.test(src),`${f} mentions super.html — it must only be reachable via the gated tab`);
+  }
+}
+
+// --- 1b. The main app shows a Manpower tab to Jaren and to nobody else. ---
+{
+  const fs=await import("node:fs"); const path=await import("node:path");
+  const root=path.resolve(new URL(".",import.meta.url).pathname,"..");
+  const mainSeed=JSON.parse(fs.readFileSync(path.join(root,"tests","seed.json"),"utf8"));
+  async function openApp(user){
+    const p=await b.newPage({viewport:{width:1100,height:900}});
+    const errs=[];
+    p.on("pageerror",e=>errs.push("pageerror: "+e.message));
+    await routeCdn(p);
+    await p.addInitScript(([s,u])=>{ window.__SEED=s; localStorage.setItem("tut_done","1");
+      if(u) localStorage.setItem("er_user",JSON.stringify(u)); else localStorage.removeItem("er_user"); },[mainSeed,user]);
+    await p.goto(`http://localhost:${PORT}/`,{waitUntil:"networkidle"});
+    await p.waitForTimeout(700);
+    return {p,errs};
+  }
+  // Jaren: the tab is there, sits after Safety, and points at the console
+  {
+    const {p,errs}=await openApp(JAREN);
+    chk(await p.locator("#superTab").count()===1,"Jaren has no Manpower tab in the main app");
+    chk(await p.locator("#superTab").getAttribute("href")==="super.html","the Manpower tab doesn't point at the console");
+    const tabs=(await p.locator(".tabs .tab").allInnerTexts()).map(s=>s.trim());
+    const iSafety=tabs.findIndex(t=>/safety/i.test(t)), iSuper=tabs.findIndex(t=>/manpower/i.test(t));
+    chk(iSafety>=0 && iSuper>iSafety,`Manpower should sit to the right of Safety, got ${JSON.stringify(tabs)}`);
+    chk(errs.length===0,"page errors: "+errs.join(" | "));
+    await p.close();
+  }
+  // everyone else: no tab, and no mention of the console anywhere in the page
+  for(const [who,user] of [["a signed-out visitor",null],["another member",ROLLY]]){
+    const {p,errs}=await openApp(user);
+    chk(await p.locator("#superTab").count()===0,`${who} can see the Manpower tab`);
+    chk(!/manpower/i.test(await p.locator(".tabs").innerText()),`the nav names Manpower to ${who}`);
+    chk(await p.locator('a[href="super.html"]').count()===0,`${who} has a link to the console in the page`);
+    chk(errs.length===0,"page errors: "+errs.join(" | "));
+    await p.close();
   }
 }
 

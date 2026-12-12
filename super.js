@@ -30,11 +30,7 @@ import { getFirestore, initializeFirestore, persistentLocalCache, persistentMult
          collection, onSnapshot, doc, setDoc, deleteDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { esc, normJob, isRealJob, MON } from "./format.js";
-
-/* Who may open this console. Matched on the people-record id, then the email, then the
-   name — so it keeps working whether the device signed in by name or by email. */
-const SUPER_IDS    = ["p-jaren-eells"];
-const SUPER_EMAILS = ["jareneells@arctic.biz"];
+import { isSuper } from "./super-access.js";
 
 const DOW = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const SCHED_WEEKS = 4;                      // how far the schedule looks ahead
@@ -75,14 +71,6 @@ function fbNote(e,where){ console.error("firestore",where||"",e);
 /* ---------- identity + the gate ---------- */
 function loadUser(){ try{ const n=JSON.parse(localStorage.getItem("er_user")||localStorage.getItem("er_name")||"null"); return (n&&n.first)?n:null; }catch(e){ return null; } }
 const USER=loadUser();
-const nameNorm=(f,l)=>(String(f||"")+" "+String(l||"")).toLowerCase().replace(/[^a-z0-9 ]/g,"").replace(/\s+/g," ").trim();
-const personId=(f,l)=>{ const s=nameNorm(f,l).replace(/ /g,"-"); return "p-"+(s||"x"); };
-function isSuper(u){
-  if(!u) return false;
-  if(u.id && SUPER_IDS.includes(u.id)) return true;
-  if(u.email && SUPER_EMAILS.includes(String(u.email).trim().toLowerCase())) return true;
-  return SUPER_IDS.includes(personId(u.first,u.last));
-}
 
 /* ---------- dates ---------- */
 function isoD(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
@@ -604,6 +592,7 @@ const SHELL = `
 <div class="sv-app" id="svApp">
   <header class="sv-top">
     <div class="sv-top-row">
+      <a class="sv-home" href="index.html" title="Back to the main app">‹ Arctic</a>
       <div class="sv-brand"><b>Manpower</b><span id="svWho"></span></div>
       <div class="sv-today" id="svToday"></div>
     </div>
