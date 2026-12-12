@@ -1,0 +1,211 @@
+/* Superintendent console — the hidden manpower board at /super.html.
+
+   Covers the two things that matter most: only Jaren can see the page at all,
+   and the apprentice ratio maths are right (first 4 apprentices need 1 journeyman
+   each, every apprentice after that needs 3 more). Then the crew/job/day-flag
+   flows that the superintendent actually uses. */
+import { chromium } from "playwright";
+import { startServer, routeCdn, CHROMIUM } from "./serve.mjs";
+
+const { server, port: PORT } = await startServer();
+const fails=[]; const chk=(c,m)=>{ if(!c) fails.push(m); };
+const b=await chromium.launch({executablePath:CHROMIUM,args:["--no-sandbox"]});
+
+function isoD(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+const TODAY=isoD(new Date());
+const plus=n=>{ const d=new Date(); d.setDate(d.getDate()+n); return isoD(d); };
+
+function seed(){
+  return {
+    people:{
+      "p-jaren-eells":{first:"Jaren",last:"Eells",email:"jareneells@arctic.biz"},
+      "p-rolly":{first:"Rolly",last:"Banks",email:"rolly@arctic.biz"},
+      "p-tanner":{first:"Tanner",last:"Owen",email:"tanner@arctic.biz"},
+    },
+    arrivals:{ a1:{jobNumber:"26-0147",jobName:"Adventist Health",dateReceived:"2026-01-02"} },
+    suJobs:{
+      "25-0150":{jobNumber:"25-0150",jobName:"Riverside Medical",foreman:"Rolly Banks",pm:"Tanner Owen",
+        address:"1200 Riverside Dr",startTime:"06:00",notes:"Gate code 4412",status:"active"},
+      "26-0147":{jobNumber:"26-0147",jobName:"Adventist Health",foreman:"",pm:"",address:"",startTime:"",notes:"",status:"upcoming"},
+    },
+    // 25-0150: 2 journeymen + 3 apprentices -> OVER (2 JW allows only 2 apprentices)
+    suCrew:{
+      c1:{name:"Alan Reed",   cls:"jw",  job:"25-0150", address:"44 Pine St", active:true},
+      c2:{name:"Brett Cole",  cls:"jw",  job:"25-0150", address:"", active:true},
+      c3:{name:"Cody Nash",   cls:"app", job:"25-0150", address:"", active:true},
+      c4:{name:"Dale Frye",   cls:"app", job:"25-0150", address:"", active:true},
+      c5:{name:"Evan Potts",  cls:"app", job:"25-0150", address:"", active:true},
+      c6:{name:"Finn Doyle",  cls:"jw",  job:"",        address:"", active:true},
+    },
+    suMarks:{
+      m1:{job:"25-0150",date:TODAY,kind:"critical",n:0,note:"Shutdown"},
+      m2:{job:"25-0150",date:plus(3),kind:"extra",n:3,note:"Crane pick"},
+    },
+  };
+}
+async function boot(user){
+  const p=await b.newPage({viewport:{width:1280,height:1000}});
+  const errs=[];
+  p.on("pageerror",e=>errs.push("pageerror: "+e.message));
+  p.on("console",m=>{const t=m.text(); if(m.type()==="error" && !/net::ERR_|Failed to load resource/.test(t)) errs.push("console: "+t);});
+  await routeCdn(p);
+  await p.addInitScript(([s,u])=>{ window.__SEED=s;
+    if(u) localStorage.setItem("er_user",JSON.stringify(u)); else localStorage.removeItem("er_user"); },[seed(),user]);
+  await p.goto(`http://localhost:${PORT}/super.html`,{waitUntil:"networkidle"});
+  await p.waitForTimeout(600);
+  return {p,errs};
+}
+const JAREN ={first:"Jaren",last:"Eells",email:"jareneells@arctic.biz",id:"p-jaren-eells"};
+const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
+
+// --- 1. The page is invisible to everyone but Jaren. ---
+{
+  for(const [who,user] of [["a signed-out visitor",null],["another member",ROLLY]]){
+    const {p,errs}=await boot(user);
+    chk(await p.locator("#svApp").count()===0 || await p.locator("#svApp").isHidden(),`the console rendered for ${who}`);
+    chk(await p.locator("#svGate").count()===1,`no 404 shown to ${who}`);
+    const body=await p.locator("body").innerText();
+    chk(/404/.test(body),`${who} should just see a 404`);
+    // not a word about what this page is
+    chk(!/superintendent|manpower|apprentice|ratio|crew/i.test(body),`the 404 leaked what the page is to ${who}: ${JSON.stringify(body)}`);
+    chk(errs.length===0,"page errors: "+errs.join(" | "));
+    await p.close();
+  }
+  // and nothing anywhere else in the app points at it
+  const fs=await import("node:fs"); const path=await import("node:path");
+  const root=path.resolve(new URL(".",import.meta.url).pathname,"..");
+  for(const f of ["index.html","app.js","lookahead.html","lookahead.js"]){
+    const src=fs.readFileSync(path.join(root,f),"utf8");
+    chk(!/super\.html/.test(src),`${f} mentions super.html — the page must leave no trace`);
+  }
+}
+
+// --- 2. The apprentice ratio rule. ---
+{
+  const {p,errs}=await boot(JAREN);
+  const r=await p.evaluate(()=>{
+    const d=window.__svDebug, out={max:{},need:{}};
+    for(const jw of [0,1,2,3,4,5,6,7,8,9,10,13]) out.max[jw]=d.maxApprentices(jw);
+    for(const ap of [0,1,4,5,6,7])              out.need[ap]=d.jwNeededFor(ap);
+    return out;
+  });
+  // first 4 apprentices: 1:1
+  chk(r.max[0]===0 && r.max[1]===1 && r.max[2]===2 && r.max[3]===3 && r.max[4]===4,
+      "first 4 apprentices should be 1 per journeyman, got "+JSON.stringify(r.max));
+  // past 4: one more apprentice per 3 more journeymen
+  chk(r.max[5]===4 && r.max[6]===4 && r.max[7]===5 && r.max[9]===5 && r.max[10]===6 && r.max[13]===7,
+      "apprentices 5+ should need 3 journeymen each, got "+JSON.stringify(r.max));
+  chk(r.need[4]===4 && r.need[5]===7 && r.need[6]===10 && r.need[7]===13,
+      "journeymen required per apprentice count is wrong: "+JSON.stringify(r.need));
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 3. The board shows the ratio violation and today's critical day. ---
+{
+  const {p,errs}=await boot(JAREN);
+  chk(await p.locator("#svApp").isVisible(),"the console did not open for Jaren");
+  const body=await p.locator("#svMain").innerText();
+  // 25-0150 has 2 JW and 3 apprentices -> over by 1, needs 1 more journeyman
+  chk(/Ratio flags/i.test(body),"board is missing the ratio-flag stat");
+  chk(/25-0150/.test(body),"board is missing the job");
+  chk(/over/i.test(body),`board did not flag the over-ratio job: ${JSON.stringify(body.slice(0,400))}`);
+  chk(/CRITICAL/.test(body),"today's critical day is not on the board");
+  chk(/Shutdown/.test(body),"the critical day's note is missing");
+  // crew split 2 JW / 3 APP
+  chk(/\b2\b/.test(body) && /\b3\b/.test(body),"the crew split is missing");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 4. Assigning a journeyman off the bench fixes the ratio and saves. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
+  chk(/Manpower/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
+  chk(await p.locator("#svAssignPick").count()===1,"no bench picker on the job");
+  await p.locator("#svAssignPick").selectOption("c6"); await p.waitForTimeout(350);
+  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&w.data.job==="25-0150"));
+  chk(wrote,"assigning from the bench did not save");
+  // 3 JW + 3 APP is in ratio
+  const body=await p.locator("#svMain").innerText();
+  chk(/In ratio|3 \/ 3/.test(body),`the job should be in ratio after the assignment: ${JSON.stringify(body.slice(0,300))}`);
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 5. Job details: foreman, PM, address, start time and notes all save. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(350);
+  chk(await p.locator('[data-svfield="foreman"]').getAttribute("list")==="svPeople","foreman field has no member suggestions");
+  chk(await p.locator('[data-svfield="pm"]').getAttribute("list")==="svPeople","PM field has no member suggestions");
+  // a name that is NOT a member must still be allowed
+  await p.locator('[data-svfield="foreman"]').fill("Hank Mercer");
+  await p.locator('[data-svfield="foreman"]').blur(); await p.waitForTimeout(300);
+  await p.locator('[data-svfield="address"]').fill("88 Harbor Rd"); await p.locator('[data-svfield="address"]').blur(); await p.waitForTimeout(300);
+  await p.locator('[data-svfield="startTime"]').fill("06:30"); await p.locator('[data-svfield="startTime"]').blur(); await p.waitForTimeout(300);
+  const w=await p.evaluate(()=>(window.__WRITES||[]).filter(x=>x.op==="set"&&x.coll==="suJobs"&&x.id==="26-0147").map(x=>x.data));
+  chk(w.some(d=>d.foreman==="Hank Mercer"),"a non-member foreman did not save");
+  chk(w.some(d=>d.address==="88 Harbor Rd"),"the optional job address did not save");
+  chk(w.some(d=>d.startTime==="06:30"),"the job start time did not save");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 6. Crew roster: optional address, classification, bench state. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(350);
+  const body=await p.locator("#svMain").innerText();
+  chk(/Alan Reed/.test(body),"roster is missing a crew member");
+  chk(/44 Pine St/.test(body),"the optional employee address is not shown");
+  chk(/Bench/i.test(body),"the unassigned crew member is not shown as on the bench");
+  // edit one and give them an address
+  await p.locator('[data-svcrew="c2"]').click(); await p.waitForTimeout(300);
+  chk(await p.locator("#mcName").inputValue()==="Brett Cole","crew editor opened on the wrong person");
+  await p.locator("#mcAddr").fill("9 Alder Ave");
+  await p.locator('#mcCls [data-cls="app"]').click();
+  await p.locator("#mcSave").click(); await p.waitForTimeout(350);
+  const wrote=await p.evaluate(()=>(window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c2"&&w.data.address==="9 Alder Ave"&&w.data.cls==="app"));
+  chk(wrote,"editing a crew member did not save the address/classification");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 7. Schedule: flag a day as needing extra help / fewer hands / critical. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="schedule"]').click(); await p.waitForTimeout(350);
+  chk(await p.locator(".cal .day").count()===28,"the schedule should show 4 weeks of days");
+  chk(/Shutdown/.test(await p.locator("#svMain").innerText()),"an existing critical day is missing from the schedule");
+  const target=plus(5);
+  await p.locator(`[data-svday="${target}"]`).click(); await p.waitForTimeout(300);
+  chk(await p.locator("#mkJob").count()===1,"the day flag editor did not open");
+  await p.locator('#mkKind [data-kind="less"]').click();
+  await p.locator("#mkN").fill("2");
+  await p.locator("#mkNote").fill("Topping out");
+  await p.locator("#mkSave").click(); await p.waitForTimeout(350);
+  const wrote=await p.evaluate(d=>(window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suMarks"
+     &&w.data.kind==="less"&&w.data.n===2&&w.data.date===d&&w.data.note==="Topping out"),target);
+  chk(wrote,"flagging a day as needing fewer hands did not save");
+  chk(/Topping out/.test(await p.locator("#svMain").innerText()),"the new flag is not on the schedule");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 8. Adding a job pulls its name from the main app's equipment data. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(300);
+  await p.locator("#svAddJob").click(); await p.waitForTimeout(300);
+  await p.locator("#mjNum").fill("26-0147"); await p.waitForTimeout(250);
+  chk(await p.locator("#mjName").inputValue()==="Adventist Health","the job name did not fill in from the equipment data");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+await b.close(); server.close();
+console.log("\n"+"=".repeat(58));
+if(fails.length){ console.log("FAILURES:"); fails.forEach(f=>console.log("  -",f)); process.exit(1); }
+console.log("PASS  super");

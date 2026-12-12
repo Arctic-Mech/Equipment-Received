@@ -69,8 +69,26 @@ export async function routeCdn(ctx){
   });
 }
 
-export const CHROMIUM = process.env.CHROMIUM_PATH
-  || "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
+/* The pre-installed Chromium lives under a build-numbered directory that changes whenever the
+   container image is rebuilt, so find it rather than hard-coding one build and breaking every
+   suite the next time it moves. CHROMIUM_PATH still wins if it's set. */
+function findChromium(){
+  if(process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const roots=[process.env.PLAYWRIGHT_BROWSERS_PATH||"/opt/pw-browsers"];
+  for(const root of roots){
+    let dirs=[]; try{ dirs=fs.readdirSync(root); }catch(e){ continue; }
+    const builds=dirs.filter(d=>/^chromium(-\d+)?$/.test(d))
+      .sort((a,b)=>(parseInt(b.split("-")[1]||"0",10))-(parseInt(a.split("-")[1]||"0",10)));
+    for(const d of builds){
+      for(const sub of ["chrome-linux64/chrome","chrome-linux/chrome"]){
+        const f=path.join(root,d,sub);
+        if(fs.existsSync(f)) return f;
+      }
+    }
+  }
+  return "/opt/pw-browsers/chromium/chrome-linux/chrome";   // last resort; launch will report it
+}
+export const CHROMIUM = findChromium();
 
 /* Every suite reports the same way, so run.sh can tell pass from fail without parsing prose. */
 export function report(name, fails, errs){
