@@ -215,32 +215,29 @@ function pickerHTML(inputId, value, placeholder, extra){
 function wirePicker(inputId){
   const inp=$(inputId), box=$(inputId+"Pick"); if(!inp||!box) return;
   const names=memberNames();
-  /* A field that already has a name in it starts folded up, so the job page isn't a wall of names
-     on a phone. Tapping the field, or the button, opens the list. */
-  let open = !inp.value.trim();
-  /* Narrow the list only once someone starts typing. A field that already holds a name — often a
-     name that is nobody on the site — would otherwise open with an empty list. */
-  const draw=narrow=>{
-    if(!open){
-      box.innerHTML=`<button type="button" class="pick open" data-open>Pick from the member list</button>`;
-      box.querySelector("[data-open]").onclick=()=>{ open=true; draw(false); };
-      return;
-    }
-    if(!names.length){ box.innerHTML=`<span class="pick-none">Nobody has signed in to the equipment site yet, so there is nobody to pick from. Type the name instead.</span>`; return; }
+  /* Nothing is suggested until a letter is typed — then the matching members appear as buttons.
+     Picking one is optional: a name nobody on the site has is saved exactly as typed. */
+  const draw=()=>{
     const v=inp.value.trim(), q=v.toLowerCase();
-    const all=(narrow&&q)?names.filter(n=>n.toLowerCase().includes(q)):names;
+    if(!q){ box.innerHTML=""; return; }
+    if(!names.length){ box.innerHTML=`<span class="pick-none">Nobody has signed in to the equipment site yet, so there is nobody to suggest. Type the name.</span>`; return; }
+    const all=names.filter(n=>n.toLowerCase().includes(q));
     const hits=all.slice(0,PICK_MAX);
-    box.innerHTML = hits.map(n=>`<button type="button" class="pick${n.toLowerCase()===q?" on":""}" data-pick="${esc(n)}">${esc(n)}</button>`).join("")
+    if(hits.length===1 && hits[0].toLowerCase()===q){ box.innerHTML=""; return; }   // already picked
+    box.innerHTML = hits.map(n=>`<button type="button" class="pick" data-pick="${esc(n)}">${esc(n)}</button>`).join("")
       + (hits.length ? (all.length>hits.length?`<span class="pick-none">+${all.length-hits.length} more — keep typing to narrow it down.</span>`:"")
                      : `<span class="pick-none">Nobody on the site matches. "${esc(v)}" will be saved as typed.</span>`);
-    box.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>{
-      inp.value=b.dataset.pick; draw(false);
-      inp.dispatchEvent(new Event("change",{bubbles:true}));   // so the job form saves it
+    box.querySelectorAll("[data-pick]").forEach(b=>{
+      /* Don't let the field lose focus: blurring it saves and redraws the page, which would pull
+         the button out from under the finger before the tap finished. */
+      b.onmousedown=e=>e.preventDefault();
+      b.onclick=()=>{
+        inp.value=b.dataset.pick; draw();
+        inp.dispatchEvent(new Event("change",{bubbles:true}));   // so the job form saves it
+      };
     });
   };
-  inp.onfocus=()=>{ if(!open){ open=true; draw(false); } };
-  inp.oninput=()=>{ open=true; draw(true); };
-  draw(false);
+  inp.oninput=draw; draw();
 }
 function jobDatalist(){ const nums=[...new Set([...Object.keys(JOBDIR),...SU_JOBS.map(j=>j.id)])].sort();
   return `<datalist id="svJobNums">${nums.map(n=>`<option value="${esc(n)}">${esc(jobNameFor(n))}</option>`).join("")}</datalist>`; }
@@ -416,9 +413,9 @@ function renderJobDetail(num){
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>Job details</h2></div><div class="sv-pb">
     <div class="grid2">
       <div class="fld"><label>Foreman</label>
-        ${pickerHTML("jdForeman", j.foreman||"", "Tap a name or type one", 'data-svfield="foreman"')}</div>
+        ${pickerHTML("jdForeman", j.foreman||"", "Start typing a name", 'data-svfield="foreman"')}</div>
       <div class="fld"><label>Project manager</label>
-        ${pickerHTML("jdPm", j.pm||"", "Tap a name or type one", 'data-svfield="pm"')}</div>
+        ${pickerHTML("jdPm", j.pm||"", "Start typing a name", 'data-svfield="pm"')}</div>
       <div class="fld"><label>Status</label>
         <select class="sel" data-svfield="status">${STATUSES.map(([k,l])=>`<option value="${k}"${(j.status||"active")===k?" selected":""}>${l}</option>`).join("")}</select></div>
       <div class="fld"><label>Start time</label>
@@ -548,7 +545,7 @@ function crewModal(id, presetJob){
   const cls0 = clsOf(p);
   openModal(p?"Edit crew member":"Add crew member", `
     <div class="fld"><label>Name</label>
-      ${pickerHTML("mcName", p?p.name:"", "Tap a name below or type one")}</div>
+      ${pickerHTML("mcName", p?p.name:"", "Start typing a name")}</div>
     <div class="fld"><label>Classification</label>
       <div class="seg three" id="mcCls">${Object.keys(CLS).map(k=>
         `<button data-cls="${k}" class="${cls0===k?"on":""}">${CLS[k].lbl}</button>`).join("")}</div></div>

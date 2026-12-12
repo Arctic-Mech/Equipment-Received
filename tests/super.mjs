@@ -178,10 +178,11 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(350);
   // The site's members must be tappable in the page itself. A <datalist> is not good enough:
   // iPhones and iPads either hide it or bury it under their own AutoFill bar.
-  chk(await p.locator('#jdForemanPick [data-pick]').count()===3,"the foreman field does not offer the site's members as tappable names");
-  chk(await p.locator('#jdPmPick [data-pick="Tanner Owen"]').count()===1,"the PM field does not offer the site's members as tappable names");
+  chk(await p.locator('#jdForemanPick [data-pick]').count()===0,"names are suggested before a letter has been typed");
   chk(await p.locator('[data-svfield="foreman"]').getAttribute("list")===null,"the foreman field still leans on a datalist");
-  // tapping a member fills the field and saves it, with no typing at all
+  // typing a letter suggests the matching members; tapping one fills the field and saves it
+  await p.locator('#jdForeman').fill("roll"); await p.waitForTimeout(250);
+  chk(await p.locator('#jdForemanPick [data-pick="Rolly Banks"]').count()===1,"typing a letter did not suggest a matching member");
   await p.locator('#jdForemanPick [data-pick="Rolly Banks"]').click(); await p.waitForTimeout(400);
   chk((await p.evaluate(()=>(window.__WRITES||[]).filter(x=>x.coll==="suJobs"&&x.id==="26-0147").map(x=>x.data)))
        .some(d=>d.foreman==="Rolly Banks"),"tapping a member name did not save the foreman");
@@ -261,17 +262,16 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(350);
   // adding someone new: the site's members must be there to tap straight away, no typing first
   await p.locator("#svAddCrew").click(); await p.waitForTimeout(300);
-  chk(await p.locator('#mcNamePick [data-pick]').count()===3,"adding a crew member does not show the site's members to pick from");
+  chk(await p.locator('#mcNamePick [data-pick]').count()===0,"names are suggested before a letter has been typed");
+  await p.locator("#mcName").fill("ow"); await p.waitForTimeout(250);
+  chk(await p.locator('#mcNamePick [data-pick]').count()===1,"typing a letter did not suggest the matching member");
   await p.locator('#mcNamePick [data-pick="Tanner Owen"]').click(); await p.waitForTimeout(200);
   chk(await p.locator("#mcName").inputValue()==="Tanner Owen","tapping a member name did not fill the field in");
   await p.locator('[data-svclose]').first().click(); await p.waitForTimeout(300);
 
   await p.locator('[data-svcrew="c6"]').click(); await p.waitForTimeout(300);
   // the picker must be in the crew modal too — this is the one the phone could not use
-  // a field that already holds a name starts folded; tapping opens the list
-  chk(await p.locator('#mcNamePick [data-open]').count()===1,"the folded member list has no way to open it");
-  await p.locator('#mcNamePick [data-open]').click(); await p.waitForTimeout(200);
-  chk(await p.locator('#mcNamePick [data-pick="Jaren Eells"]').count()===1,"the crew modal does not offer the site's members as tappable names");
+  chk(await p.locator('#mcNamePick [data-pick]').count()===0,"a pre-filled name should not suggest anything until it is edited");
   chk(await p.locator('#mcName').getAttribute("list")===null,"the crew name field still leans on a datalist");
   chk(await p.locator('#mcCls [data-cls="fm"]').count()===1,"there is no Foreman option when adding a crew member");
   await p.locator('#mcCls [data-cls="fm"]').click();
