@@ -163,7 +163,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/Manpower/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
   chk(await p.locator("#svAssignPick").count()===1,"no bench picker on the job");
   await p.locator("#svAssignPick").selectOption("c6"); await p.waitForTimeout(350);
-  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&w.data.job==="25-0150"));
+  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&(w.data.jobs||[]).includes("25-0150")));
   chk(wrote,"assigning from the bench did not save");
   // 3 JW + 3 APP is in ratio
   const body=await p.locator("#svMain").innerText();
@@ -275,11 +275,13 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(await p.locator('#mcName').getAttribute("list")===null,"the crew name field still leans on a datalist");
   chk(await p.locator('#mcCls [data-cls="fm"]').count()===1,"there is no Foreman option when adding a crew member");
   await p.locator('#mcCls [data-cls="fm"]').click();
-  await p.locator("#mcJob").selectOption("26-0147");
+  await p.locator('#mcJobs [data-mcjob="26-0147"]').click();
+  await p.locator('#mcJobs [data-mcjob="25-0150"]').click();   // one person, two jobs
   await p.locator("#mcSave").click(); await p.waitForTimeout(450);
 
   const crewW=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suCrew"&&w.id==="c6").map(w=>w.data));
-  chk(crewW.some(d=>d.cls==="fm"&&d.job==="26-0147"),"a crew member could not be saved as a foreman");
+  chk(crewW.some(d=>d.cls==="fm"&&(d.jobs||[]).includes("26-0147")&&(d.jobs||[]).includes("25-0150")),
+      "a crew member could not be saved as a foreman on two jobs");
   // every job is run by a foreman, so the job's foreman line fills itself in
   const jobW=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="26-0147").map(w=>w.data));
   chk(jobW.some(d=>d.foreman==="Finn Doyle"),"assigning a foreman did not set the job's foreman");
@@ -290,6 +292,47 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const badge=await p.locator("#svMain").innerText();
   chk(/\bFM\b/.test(badge),"the roster shows no FM badge for the foreman");
   chk(/Foremen/i.test(badge),"the crew tab has no foreman count");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 10. A write that never comes back must not hold up the screen. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.evaluate(()=>{ window.__STALL=true; });        // weak signal: nothing is acknowledged
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(300);
+  await p.locator("#svAddJob").click(); await p.waitForTimeout(300);
+  await p.locator("#mjNum").fill("27-0001");
+  await p.locator("#mjName").fill("Harbor Clinic"); await p.waitForTimeout(150);
+  await p.locator("#mjSave").click(); await p.waitForTimeout(450);
+  chk(/27-0001/.test(await p.locator("#svMain").innerText()),"a new job did not show up without refreshing the page");
+
+  await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(300);
+  await p.locator("#svAddCrew").click(); await p.waitForTimeout(300);
+  await p.locator("#mcName").fill("Nora Vance"); await p.waitForTimeout(150);
+  await p.locator("#mcSave").click(); await p.waitForTimeout(450);
+  chk(/Nora Vance/.test(await p.locator("#svMain").innerText()),"a new crew member did not show up without refreshing the page");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 11. One person is one row, however many jobs they run. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(350);
+  const before=await p.locator("[data-svcrew]").count();
+  await p.locator("#svAddCrew").click(); await p.waitForTimeout(300);
+  await p.locator("#mcName").fill("alan  reed");         // the same man, typed loosely
+  await p.locator('#mcJobs [data-mcjob="26-0147"]').click();
+  await p.locator("#mcSave").click(); await p.waitForTimeout(500);
+  const after=await p.locator("[data-svcrew]").count();
+  chk(after===before,`adding a name already on the roster added a second row (${before} -> ${after})`);
+  const w=await p.evaluate(()=>(window.__WRITES||[]).filter(x=>x.coll==="suCrew").map(x=>({id:x.id,d:x.data})));
+  chk(w.some(x=>x.id==="c1"&&(x.d.jobs||[]).includes("26-0147")&&(x.d.jobs||[]).includes("25-0150")),
+      "the second entry was not folded into the person already on the roster");
+  // and both jobs are shown against the one person
+  const row=await p.locator('[data-svcrew="c1"]').innerText();
+  chk(/25-0150/.test(row)&&/26-0147/.test(row),`the roster row does not list both jobs: ${JSON.stringify(row)}`);
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
