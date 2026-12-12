@@ -90,7 +90,8 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   chk(await p.locator('[data-rowtext]').count()===0,"task text should no longer be in the manpower grid");
   chk(await p.locator("[data-rowjob]").count()===2,"expected 2 seeded rows");
   chk(await p.locator('[data-mp^="t1|"]').count()===21,"task should have 21 day cells across (3 weeks x 7)");
-  chk(await p.locator(".la-reqs textarea").count()===6,"the six requirement boxes are missing");
+  // the six boxes exist, but folded away so the page opens short (opened further down)
+  chk(await p.locator('[data-lacollap="reqs"]').count()===1,"no way to reach the requirement boxes");
 
   // edit a day cell
   const cell=p.locator('[data-mp="t1|0"]'); await cell.fill("5"); await cell.press("Tab"); await p.waitForTimeout(300);
@@ -110,11 +111,19 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const jf2=p.locator(`[data-rowjob="${id2}"]`); await jf2.fill("26-0147"); await jf2.press("Tab"); await p.waitForTimeout(300);
   chk(await p.locator(`[data-rowname="${id2}"]`).inputValue()==="Adventist Health","name didn't populate from the equipment data");
 
-  // PM entry with member suggestions
+  // PM entry with member suggestions — folded away until tapped, so the foreman's page is short
+  chk(await p.locator('[data-pmjob="25-0150"]').count()===0,"the project-manager section should start folded away");
+  chk(await p.locator('[data-lacollap="pm"]').count()===1,"no way to open the project-manager section");
+  await p.locator('[data-lacollap="pm"]').click(); await p.waitForTimeout(300);
   const pmInput=p.locator('[data-pmjob="25-0150"]');
   chk(await pmInput.count()>=1 && await p.locator("#laPeopleList").count()>=1 && await pmInput.getAttribute("list")==="laPeopleList","PM field or member suggestions missing");
   await pmInput.fill("Dana Fox"); await pmInput.press("Tab"); await p.waitForTimeout(300);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laJobs"&&w.id==="25-0150"&&(w.data.pms||[]).includes("Dana Fox"))),"entering a PM did not save");
+
+  // the six requirement boxes are folded away too
+  chk(await p.locator("[data-req]").count()===0,"the requirement boxes should start folded away");
+  await p.locator('[data-lacollap="reqs"]').click(); await p.waitForTimeout(300);
+  chk(await p.locator(".la-reqs textarea").count()===6,"the six requirement boxes are missing once opened");
 
   // mark the week done
   await p.locator("#laMarkDone").click(); await p.waitForTimeout(250);
