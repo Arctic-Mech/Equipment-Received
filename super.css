@@ -68,6 +68,34 @@ h1,h2,h3{margin:0}
 .sv-ph .sub{font-size:14px;color:var(--ink-faint)}
 .sv-pb{padding:14px 16px}
 .sv-pb.flush{padding:0}
+.sv-ph-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sv-gmeta{font-size:13.5px;color:var(--ink-faint)}
+
+/* ---------- a folded-away section ---------- */
+.sv-fold{display:flex;width:100%;align-items:center;gap:10px;padding:13px 16px;background:var(--panel);text-align:left}
+.sv-fold.open{border-bottom:1px solid var(--line-soft)}
+.sv-fold h2{flex:none;font-weight:700;font-size:17px;color:var(--ink)}
+.sv-fold .sv-gmeta{flex:1;min-width:0}
+.sv-fold .chev{flex:none;color:var(--ink-faint);font-size:15px}
+.sv-fold:hover{background:var(--panel-2)}
+
+/* ---------- a job's header bar: everything that changes, on one line ---------- */
+.sv-jhead{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;
+  padding:12px 16px;margin-bottom:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.sv-jhead .jh-id{display:flex;align-items:baseline;gap:9px;min-width:0;flex-wrap:wrap}
+.sv-jhead .jh-id b{font-family:var(--mono);font-size:19px;font-weight:700;color:var(--ink)}
+.sv-jhead .jh-id span{font-size:15px;color:var(--ink-dim)}
+.sv-jhead .jh-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sv-jhead .jh-t{font-size:13.5px;color:var(--ink-faint)}
+
+/* ---------- a job's look-ahead weeks ---------- */
+.askwhen{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;color:var(--accent)}
+.sv-t .askmix{margin-left:8px}
+/* the crew is read as a list of names, so the rows stay close together */
+table.sv-t.crewrows td{padding:6px 14px}
+.crewrows .btn.sm{padding:4px 10px;font-size:13.5px}
+.sv-t tr.dim td{color:var(--ink-faint)}
+.sv-t tr.dim .askwhen{color:var(--ink-faint)}
 
 /* ---------- stat strip ---------- */
 .sv-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
@@ -233,6 +261,7 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .seg button.on{background:var(--accent);color:#fff}
 .seg button+button{border-left:1px solid var(--line)}
 /* three choices won't fit side by side on a phone, so let them share the width evenly */
+.seg.two button{padding:7px 12px}
 .seg.three{display:flex;width:100%}
 .seg.three button{flex:1;padding:9px 6px;text-align:center}
 
@@ -289,9 +318,9 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
     margin-bottom:4px;margin-right:9px;vertical-align:top}
   /* the job's crew list keeps its one-line-per-person shape: badge, name, and Remove kept over on
      the right so a thumb reaching for a name can't land on it */
-  table.sv-t.stack.crewrows tr{display:flex;align-items:center;gap:10px;padding:8px 2px}
+  table.sv-t.stack.crewrows tr{display:flex;align-items:center;gap:10px;padding:6px 14px}
   table.sv-t.stack.crewrows td{display:flex;align-items:center;gap:9px;flex-wrap:wrap;
-    margin:0;width:auto;min-width:0}
+    margin:0;padding:0;width:auto;min-width:0}
   table.sv-t.stack.crewrows td:nth-child(2){flex:1}
   table.sv-t.stack.crewrows td:last-child{margin-left:auto;flex:0 0 auto}
   .sv-tw{overflow-x:visible}
