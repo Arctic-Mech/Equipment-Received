@@ -59,7 +59,9 @@ h1,h2,h3{margin:0}
 
 /* ---------- panels ---------- */
 .sv-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-bottom:16px;overflow:hidden}
-.sv-ph{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;
+/* wraps rather than squeezing: on a phone the heading and its count sit on two lines instead of
+   the count being pushed off the edge */
+.sv-ph{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:13px 16px;
   border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,var(--panel-2),var(--panel))}
 .sv-ph h2{font-family:var(--cond);font-weight:700;font-size:21px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink)}
 .sv-ph .sub{font-size:13.5px;color:var(--ink-faint);font-family:var(--mono)}
@@ -278,5 +280,12 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
   table.sv-t.stack td[data-l=""]::before{display:none}
   table.sv-t.stack td:not([data-l]){display:inline-flex;gap:9px;align-items:baseline;flex-wrap:wrap;
     margin-bottom:4px;margin-right:9px;vertical-align:top}
+  /* the job's crew list keeps its one-line-per-person shape: badge, name, and Remove kept over on
+     the right so a thumb reaching for a name can't land on it */
+  table.sv-t.stack.crewrows tr{display:flex;align-items:center;gap:10px;padding:8px 2px}
+  table.sv-t.stack.crewrows td{display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+    margin:0;width:auto;min-width:0}
+  table.sv-t.stack.crewrows td:nth-child(2){flex:1}
+  table.sv-t.stack.crewrows td:last-child{margin-left:auto;flex:0 0 auto}
   .sv-tw{overflow-x:visible}
 }
