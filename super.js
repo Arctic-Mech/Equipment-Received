@@ -639,15 +639,16 @@ function renderJobList(){
     groups.get(k).jobs.push(j); });
   const ordered=[...groups.values()].sort((a,b)=>
     (!a.name)-(!b.name) || (a.name.toLowerCase()<b.name.toLowerCase()?-1:1));
+  /* Every foreman starts folded shut. The list of foremen, each with his job count and how many
+     men are with him, is the whole page at a glance; you open the one you came for. */
   ordered.forEach(g=>{
     const people=g.name?activeCrew().filter(p=>nameKey(p.name)===nameKey(g.name)):[];
     // His men, counted once: they are his to move between these jobs, so they are not per job.
     const on=g.name?crewWith(g.name).length:0;
-    h+=`<div class="sv-panel"><div class="sv-ph">
-        <h2>${g.name?esc(g.name):"Nobody runs these yet"}</h2>
-        <span class="sv-gmeta">${g.jobs.length} job${g.jobs.length===1?"":"s"} · ${g.name?`${on} with him`:"nobody sent"}${
-          g.name&&!people.length?` · <span class="muted">not on the roster</span>`:""}</span>
-      </div>${jobTableHTML(g.jobs,false)}</div>`;
+    const meta=`${g.jobs.length} job${g.jobs.length===1?"":"s"} · ${g.name?`${on} with him`:"nobody sent"}${
+      g.name&&!people.length?` · <span class="muted">not on the roster</span>`:""}`;
+    h+=svFold("fmg-"+(g.name?nameKey(g.name):"none"),
+      g.name||"Nobody runs these yet", meta, jobTableHTML(g.jobs,false));
   });
   $("svMain").innerHTML=h;
 }
