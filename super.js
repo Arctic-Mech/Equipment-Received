@@ -477,7 +477,7 @@ function renderJobDetail(num){
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>Crew</h2>
       ${splitHTML(c)}</div>
     ${r.ok?"":`<div class="sv-pb"><div class="sv-warn">Over ratio by ${r.over}. Add ${r.needJw} more journeyman${r.needJw===1?"":"men"}, or move ${r.over} apprentice${r.over===1?"":"s"} to another job.</div></div>`}
-    <div class="sv-tw"><table class="sv-t" style="min-width:420px"><tbody>`;
+    <div class="sv-tw"><table class="sv-t stack crewrows"><tbody>`;
   if(!crew.length) h+=`<tr><td><div class="sv-empty">Nobody assigned to this job yet.</div></td></tr>`;
   crew.forEach(p=>{
     const runs = isFm(p) && nameKey(p.name)===nameKey(lead);
