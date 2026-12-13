@@ -300,27 +300,40 @@ function askedByJob(){
   const latest=new Map();                       // one live sheet per foreman, the newest they have
   LA_WEEKS.forEach(w=>{ const cur=latest.get(w.foremanId);
     if(!cur || String(w.weekStart||"")>String(cur.weekStart||"")) latest.set(w.foremanId,w); });
-  const byJob={}, who={};
+  /* byJob[job][date] is the headcount; splitJob[job][date] is the same number broken into
+     journeymen and apprentices, because the foreman asks for each separately. A row from an older
+     sheet has no trade level on it and counts as journeymen. */
+  const byJob={}, splitJob={}, who={};
   latest.forEach(w=>{ (w.tasks||[]).forEach(t=>{
     const job=normJob(t.job||""); if(!job) return;
+    const cls=(t.cls==="app")?"app":"jw";
     const days=Array.isArray(t.days)?t.days:[];
     for(let i=0;i<21;i++){ const n=Number(days[i])||0; if(!n) continue;
       const d=addDays(w.weekStart,i);
       (byJob[job]=byJob[job]||{})[d]=(byJob[job][d]||0)+n;
+      const sp=(splitJob[job]=splitJob[job]||{});
+      (sp[d]=sp[d]||{jw:0,app:0})[cls]+=n;
       (who[job]=who[job]||[]).indexOf(w.foremanName||"")<0 && who[job].push(w.foremanName||""); } }); });
-  return {byJob, who};
+  return {byJob, splitJob, who};
 }
 function peakInWeek(byDate,monday){ let m=0;
   for(let i=0;i<7;i++){ const n=(byDate||{})[addDays(monday,i)]||0; if(n>m) m=n; } return m; }
+/* The trade split on that biggest day — the day the number comes from. */
+function peakSplit(byDate,splitByDate,monday){ let m=0, best=null;
+  for(let i=0;i<7;i++){ const d=addDays(monday,i), n=(byDate||{})[d]||0;
+    if(n>m){ m=n; best=(splitByDate||{})[d]||null; } }
+  return best||{jw:0,app:0}; }
+const splitText = sp => [sp.jw?`${sp.jw} JW`:"", sp.app?`${sp.app} APP`:""].filter(Boolean).join(" + ");
 const ASK_WEEKS = 3;
 const askWeeks = () => Array.from({length:ASK_WEEKS},(_,i)=>addDays(WEEK0,i*7));
 /* Jobs where this week or next week needs more people than are on the job right now. */
 function shortfalls(){
-  const {byJob}=askedByJob(); const out=[];
+  const {byJob,splitJob}=askedByJob(); const out=[];
   Object.keys(byJob).forEach(job=>{
     const have=crewOn(job).length;
-    for(let w=0;w<2;w++){ const need=peakInWeek(byJob[job],addDays(WEEK0,w*7));
-      if(need>have){ out.push({job,week:w,need,have,short:need-have}); return; } }
+    for(let w=0;w<2;w++){ const mon=addDays(WEEK0,w*7), need=peakInWeek(byJob[job],mon);
+      if(need>have){ out.push({job,week:w,need,have,short:need-have,
+        mix:splitText(peakSplit(byJob[job],splitJob[job],mon))}); return; } }
   });
   return out.sort((a,b)=>b.short-a.short);
 }
@@ -378,7 +391,7 @@ function renderBoard(){
     attention.push(`<div class="markrow" data-svjob="${esc(s.job)}" style="cursor:pointer">
       <span class="chip crit"><i class="dot"></i>${s.short} short</span>
       <span><span class="jobno">${esc(s.job)}</span> <span class="muted">${esc(jobNameFor(s.job))}</span> —
-      the foreman asked for ${s.need} ${s.week===0?"this week":"next week"}, ${s.have} on it now.</span></div>`); });
+      the foreman asked for ${s.need}${s.mix?` (${esc(s.mix)})`:""} ${s.week===0?"this week":"next week"}, ${s.have} on it now.</span></div>`); });
   noFm.forEach(j=>{
     attention.push(`<div class="markrow" data-svjob="${esc(j.id)}" style="cursor:pointer">
       <span class="chip warn"><i class="dot"></i>Foreman</span>
@@ -503,7 +516,7 @@ function renderJobDetail(num){
     <div class="sv-pb">${ mk.length ? mk.map(m=>`<div class="markrow">
         <span class="when">${esc(dowShort(m.date))} ${esc(shortDate(m.date))}</span>${markHTML(m,false)}
         <span class="muted num" style="font-size:11px">${esc(relDay(m.date))}</span>
-        <button class="x" data-svdelmark="${esc(m.id)}" title="Remove">✕</button></div>`).join("")
+        <button class="x" data-svdelmark="${esc(m.id)}" title="Remove">×</button></div>`).join("")
       : `<div class="sv-empty">Nothing marked. Mark the days this job needs extra help, needs fewer hands, or is a big day like a shutdown.</div>` }</div></div>`;
 
   h+=`</div><div>`;
@@ -577,7 +590,7 @@ function renderCrew(){
    Straight off the foremen's look-aheads: how many people each job needs, week by week, next to
    how many are on it now. This is the whole point of the page — plan the weeks ahead. */
 function renderAsked(){
-  const {byJob,who}=askedByJob();
+  const {byJob,splitJob,who}=askedByJob();
   const weeks=askWeeks();
   const jobs=Object.keys(byJob).sort();
   const short=shortfalls();
@@ -588,7 +601,7 @@ function renderAsked(){
       <div class="sv-pb">${short.map(s=>`<div class="markrow" data-svjob="${esc(s.job)}" style="cursor:pointer">
         <span class="chip crit"><i class="dot"></i>${s.short} short</span>
         <span><span class="jobno">${esc(s.job)}</span> <span class="muted">${esc(jobNameFor(s.job))}</span> —
-        ${s.week===0?"this week":"next week"} needs <b>${s.need}</b>, ${s.have} on it now.</span></div>`).join("")}</div></div>`;
+        ${s.week===0?"this week":"next week"} needs <b>${s.need}</b>${s.mix?` (${esc(s.mix)})`:""}, ${s.have} on it now.</span></div>`).join("")}</div></div>`;
   }
 
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>What the foremen asked for</h2>
@@ -605,9 +618,10 @@ function renderAsked(){
         <td><div class="jobno">${esc(job)}</div><div class="jobnm">${esc(jobNameFor(job)||"—")}</div>
           <div class="addr">asked by ${esc((who[job]||[]).filter(Boolean).join(", ")||"a foreman")}</div></td>
         ${weeks.map((m,i)=>{ const need=peakInWeek(byJob[job],m);
-          const gap=need-have;
+          const gap=need-have, sp=peakSplit(byJob[job],splitJob[job],m), st=splitText(sp);
           return `<td data-l="${i===0?"This week":i===1?"Next week":"Week after"}">
             <b class="num" style="font-size:16px">${need||"—"}</b>
+            ${need&&st?`<span class="askmix">${esc(st)}</span>`:""}
             ${need&&gap>0?`<span class="chip crit"><i class="dot"></i>${gap} short</span>`:""}</td>`; }).join("")}
         <td data-l="On it now"><span class="num">${have}</span></td></tr>`;
     });
@@ -650,7 +664,7 @@ function renderSchedule(){
     <div class="sv-pb">${ ahead.length ? ahead.map(m=>`<div class="markrow">
         <span class="when">${esc(dowShort(m.date))} ${esc(shortDate(m.date))}</span>${markHTML(m,true)}
         <span class="muted" style="font-size:12px">${esc(jobNameFor(m.job))}</span>
-        <button class="x" data-svdelmark="${esc(m.id)}" title="Remove">✕</button></div>`).join("")
+        <button class="x" data-svdelmark="${esc(m.id)}" title="Remove">×</button></div>`).join("")
       : `<div class="sv-empty">Nothing flagged ahead.</div>` }</div></div>`;
   $("svMain").innerHTML=h;
 }
@@ -756,7 +770,7 @@ function markModal(presetJob, presetDate){
   openModal(presetDate?`${dowShort(date)} ${shortDate(date)}`:"Flag a day", `
     ${existing.length?`<div style="margin-bottom:14px">${existing.map(m=>`<div class="markrow">
         ${markHTML(m,true)}<span class="muted" style="font-size:12px">${esc(jobNameFor(m.job))}</span>
-        <button class="x" data-svdelmark="${esc(m.id)}">✕</button></div>`).join("")}</div>`:""}
+        <button class="x" data-svdelmark="${esc(m.id)}">×</button></div>`).join("")}</div>`:""}
     <div class="fld"><label>Job</label>
       <select class="sel" id="mkJob">${jobs.map(j=>`<option value="${esc(j.id)}"${presetJob===j.id?" selected":""}>${esc(j.id)} — ${esc(jobNameFor(j.id))}</option>`).join("")}</select></div>
     <div class="fld"><label>Date</label><input class="in" type="date" id="mkDate" value="${esc(date)}"></div>
@@ -856,7 +870,7 @@ const SHELL = `
 </div>
 <div class="sv-modal-back" id="svModal">
   <div class="sv-modal"><div class="sv-grip"></div>
-    <div class="sv-mh"><h3 id="svModalTitle">—</h3><button class="sv-x" data-svclose="1">✕</button></div>
+    <div class="sv-mh"><h3 id="svModalTitle">—</h3><button class="sv-x" data-svclose="1">×</button></div>
     <div id="svModalBody"></div>
   </div>
 </div>

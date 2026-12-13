@@ -56,6 +56,16 @@ async function boot(user, extraSeed){
   await p.waitForTimeout(600);
   return {p,errs};
 }
+
+// --- no emoji anywhere on the page: the foremen asked for a plain sheet, not decorations. ---
+async function noEmoji(p){
+  return await p.evaluate(()=>{
+    const re=/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{FF00}-\u{FFEF}]/u;
+    const out=[]; const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    for(let n=walk.nextNode();n;n=walk.nextNode()){ const m=n.nodeValue.match(re); if(m) out.push(m[0]+" in "+n.nodeValue.trim().slice(0,40)); }
+    return out;
+  });
+}
 const JAREN ={first:"Jaren",last:"Eells",email:"jareneells@arctic.biz",id:"p-jaren-eells"};
 const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
 
@@ -384,7 +394,10 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   // and the board says it too, without opening the tab
   await p.locator('[data-svtab="board"]').click(); await p.waitForTimeout(350);
   const board=await p.locator("#svMain").innerText();
-  chk(/asked for 6 this week/i.test(board),`the board does not carry the shortfall: ${JSON.stringify(board.slice(0,600))}`);
+  // the board carries the shortfall, and now the trade split the foreman asked for with it
+  chk(/asked for 6 \(6 JW\) this week/i.test(board),`the board does not carry the shortfall: ${JSON.stringify(board.slice(0,600))}`);
+  const emo=await noEmoji(p);
+  chk(emo.length===0,"the manpower board must have no emoji: "+emo.join(" | "));
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
