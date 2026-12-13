@@ -127,20 +127,24 @@ a{color:var(--blue);text-decoration:none}
 .la-grid{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px}
 table.la-mp{border-collapse:collapse;font-size:14px;min-width:max-content}
 table.la-mp th,table.la-mp td{border:1px solid var(--line);text-align:center;padding:0}
-table.la-mp .tcol{position:sticky;left:0;z-index:2;background:var(--card);text-align:left;min-width:150px;max-width:150px;padding:6px 8px;vertical-align:top}
+table.la-mp .tcol{position:sticky;left:0;z-index:2;background:var(--card);text-align:left;min-width:112px;max-width:112px;padding:6px 8px;vertical-align:top}
 table.la-mp thead .tcol{z-index:3;background:var(--surface)}
 /* Left column: job number stacked over project name (kept narrow so all 3 weeks fit on a tablet). */
-.la-mp td.tcol{min-width:104px;max-width:104px}
+.la-mp td.tcol{min-width:112px;max-width:112px}
 .la-mp .jcell{display:flex;flex-direction:column;gap:3px}
 .la-mp .jcell.ro{gap:1px;padding:5px 2px}
 .la-mp .jtop{display:flex;gap:4px;align-items:center}
 .la-mp .tc-job{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--blue);white-space:nowrap}
 .la-mp .tc-name{font-size:13.5px;color:var(--steel);line-height:1.2;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.la-mp .rin{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:5px 6px;min-width:0}
-.la-mp .rin:focus{outline:2px solid var(--blue);outline-offset:-2px}
-.la-mp .rin-job{flex:1;min-width:0;font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--blue)}
-.la-mp .rin-name{width:100%;font-size:13.5px;color:var(--steel)}
-.la-mp .rin-del{flex:none;width:26px;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--red);font-weight:700}
+.la-mp .tc-job{display:flex;align-items:center;gap:5px}
+/* Each job takes two rows, journeymen then apprentices, and only the first carries the job number.
+   A hairline instead of a full border between them keeps the pair reading as one job. */
+.la-mp .tc-cls{font-size:13px;font-weight:700;letter-spacing:.02em;color:var(--steel);line-height:1.15}
+.la-mp .tc-cls.app{color:var(--amber,#b26a00)}
+.la-mp tr.r-jw td{border-bottom-style:dashed}
+.la-mp tr.jstart td{border-top-width:2px}
+.la-mp .rin-del{margin-left:auto;width:26px;height:26px;border:1px solid var(--line);border-radius:6px;
+  background:var(--card);color:var(--red);font-weight:700;font-size:16px;line-height:1}
 /* Day cells — sized so the full 3 weeks fit without scrolling on a tablet; readable crew numbers. */
 .la-mp .wkh{background:var(--surface);font-size:14px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--steel);padding:6px 0}
 .la-mp .dh{background:var(--surface);font-size:14.5px;font-weight:700;color:var(--ink-soft);width:38px;min-width:38px;padding:6px 0;line-height:1.1}
@@ -153,49 +157,51 @@ table.la-mp thead .tcol{z-index:3;background:var(--surface)}
 .la-mp .men{min-width:28px;width:28px;font-weight:800;padding:0 2px;font-size:16px}
 .la-mp thead .men{background:var(--surface);font-size:12.5px;color:var(--steel)}
 /* Distinct footer colour for the totals line. */
-.la-mp .totr td{background:var(--ink-soft);color:#fff;font-weight:800;font-size:16px;height:38px;border-color:var(--ink-soft)}
+.la-mp .totr td,.la-mp .totr td.day,.la-mp .totr td.day.w1,.la-mp .totr td.day.w2,.la-mp .totr td.day.w3{
+  background:var(--ink-soft);color:#fff;font-weight:800;font-size:16px;height:38px;border-color:var(--ink-soft)}
 .la-mp .totr .tcol{position:sticky;left:0;z-index:2;background:var(--ink-soft);color:#fff;font-family:'Barlow Condensed','Inter',sans-serif;letter-spacing:.03em;text-transform:uppercase;font-size:14px;text-align:left;padding:0 8px}
 .la-mp td.num{font-weight:700}
 /* Only widen the day cells on large screens — on tablets they stay narrow so all 3 weeks fit. */
 @media(min-width:1024px){ .la-mp td.tcol{min-width:136px;max-width:136px} .la-mp .dh,.la-mp td.day{width:50px;min-width:50px} .la-mp td.day input{font-size:22px} .la-mp .men{width:42px;min-width:42px} }
-/* ---- 3-week day-detail calendar: big day boxes, notes shown inside the day (like deliveries) ---- */
-.la-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
-.la-cal .cdow{text-align:center;font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;text-transform:uppercase;
-  letter-spacing:.04em;font-size:13.5px;color:var(--steel-light);padding:1px 0 3px}
-.la-cal .cwk{grid-column:1 / -1;font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;text-transform:uppercase;
-  letter-spacing:.03em;font-size:14px;color:var(--steel);padding:7px 2px 2px;border-top:1px solid var(--line-soft);margin-top:3px}
-.la-cal .cwk:first-of-type{border-top:none;margin-top:0;padding-top:1px}
-.la-cal .cday{display:flex;flex-direction:column;text-align:left;min-height:118px;border:1px solid var(--line);
-  border-radius:10px;background:var(--card);padding:6px 6px 5px;overflow:hidden;width:100%}
-.la-cal .cday.w1{background:var(--w1)} .la-cal .cday.w2{background:var(--w2)} .la-cal .cday.w3{background:var(--w3)}
-.la-cal button.cday:active{outline:2px solid var(--blue);outline-offset:-2px}
-.la-cal .cday.flat{opacity:.6}
-.la-cal .cday.today{border-color:var(--blue);border-width:2px;padding:5px 5px 4px}
-.la-cal .cday.has{border-color:var(--amber)}
-.la-cal .cday-top{display:flex;align-items:center;justify-content:space-between;gap:3px;margin-bottom:3px}
-.la-cal .cnum{font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;font-size:18px;line-height:1;color:var(--ink)}
-.la-cal .ccrew{font-size:13px;font-weight:700;color:var(--steel);white-space:nowrap}
-/* small job-number badges, from the manpower grid */
-.la-cal .cbadges{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:3px}
-.la-cal .jbadge{font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;color:var(--blue);
-  background:var(--blue-soft);border-radius:4px;padding:1px 4px;line-height:1.4;white-space:nowrap}
-/* the day's tasks */
-.la-cal .ctasks{flex:1;display:flex;flex-direction:column;gap:3px;min-height:0}
-.la-cal .ctask{font-size:13.5px;line-height:1.2;color:var(--ink-soft);background:var(--card);border-radius:5px;
-  padding:2px 4px;overflow-wrap:break-word;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.la-cal .cday.has .ctask{background:var(--amber-soft);color:var(--amber);font-weight:600}
-.la-cal .cadd{font-size:22px;font-weight:700;color:var(--steel-light);line-height:1}
-/* Seven cells across a phone leaves about 45px each, so the day number and the crew count stack
-   instead of fighting for one line, and the job badge gets the full width of the cell. */
-@media(max-width:600px){ .la-cal{gap:4px} .la-cal .cday{min-height:104px;padding:5px 4px 4px}
-  .la-cal .cday-top{flex-direction:column;align-items:flex-start;gap:0}
-  .la-cal .cnum{font-size:17px} .la-cal .ccrew{font-size:13px}
-  .la-cal .cbadges{flex-wrap:nowrap;gap:2px}
-  .la-cal .jbadge{font-size:11px;padding:1px 2px;letter-spacing:-.04em;min-width:0;
-    overflow:hidden;text-overflow:ellipsis}
-  .la-cal .ctask{font-size:13px;-webkit-line-clamp:2;padding:1px 3px} }
-@media(min-width:760px){ .la-cal{gap:7px} .la-cal .cday{min-height:150px;padding:9px 10px 8px}
-  .la-cal .cnum{font-size:22px} .la-cal .jbadge{font-size:13.5px} .la-cal .ctask{font-size:15px;-webkit-line-clamp:3} }
+/* ---- 3 weeks, a day to a line ----
+   Seven boxes across a phone is about 45px each, too narrow for a job number or a sentence, so the
+   days run down the page. Each line has room for the date, the head count, the job numbers and the
+   work written out in full. Wide screens put the three weeks side by side. */
+.la-days{display:flex;flex-direction:column;gap:0}
+.la-days .dcol{display:flex;flex-direction:column;gap:5px;min-width:0}
+.la-days .dwk{font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;text-transform:uppercase;
+  letter-spacing:.05em;font-size:14.5px;color:var(--steel);padding:14px 2px 3px;border-top:1px solid var(--line);margin-top:8px}
+.la-days .dcol:first-child .dwk{border-top:none;margin-top:0;padding-top:2px}
+.la-days .drow{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;
+  border:1px solid var(--line);border-radius:10px;padding:11px 13px;min-height:62px;background:var(--card)}
+.la-days .drow.w1{background:var(--w1)} .la-days .drow.w2{background:var(--w2)} .la-days .drow.w3{background:var(--w3)}
+.la-days button.drow:active{outline:2px solid var(--blue);outline-offset:-2px}
+.la-days .drow.quiet{min-height:0;padding:8px 13px;opacity:.72}
+.la-days .drow.flat{opacity:.72}
+.la-days .drow.today{border-color:var(--blue);border-width:2px;padding:10px 12px}
+/* the date block is a fixed width so every line's numbers stack up down the page */
+.la-days .dr-when{flex:0 0 76px;display:flex;flex-direction:column;gap:1px}
+.la-days .dr-dow{font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;text-transform:uppercase;
+  letter-spacing:.04em;font-size:17px;line-height:1.05;color:var(--ink)}
+.la-days .dr-date{font-family:'JetBrains Mono',monospace;font-size:13.5px;color:var(--steel)}
+.la-days .dr-today{align-self:flex-start;margin-top:2px;font-size:11px;font-weight:800;letter-spacing:.05em;
+  text-transform:uppercase;color:#fff;background:var(--blue);border-radius:5px;padding:2px 5px}
+.la-days .dr-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.la-days .dr-meta{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.la-days .dr-crew{font-size:15px;font-weight:800;color:var(--ink)}
+.la-days .jbadge{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:var(--blue);
+  background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.la-days .dr-tasks{display:flex;flex-direction:column;gap:4px}
+.la-days .ctask{font-size:15px;line-height:1.3;color:var(--ink);background:var(--amber-soft);
+  border-radius:6px;padding:5px 8px}
+.la-days .ctask .cont{font-size:13.5px;font-weight:600;color:var(--steel)}
+.la-days .dr-add{font-size:14.5px;color:var(--steel-light)}
+/* room for it: the three weeks stand side by side, each still a day to a line */
+@media(min-width:960px){
+  .la-days{flex-direction:row;align-items:flex-start;gap:18px}
+  .la-days .dcol{flex:1 1 0}
+  .la-days .dwk{border-top:none;margin-top:0;padding-top:2px}
+}
 /* day-task modal: existing tasks list + add/edit form */
 .dt-list{margin-bottom:6px}
 .dt-row{display:flex;gap:8px;align-items:stretch;margin-bottom:7px}
@@ -212,8 +218,10 @@ table.la-mp thead .tcol{z-index:3;background:var(--surface)}
 @media(min-width:720px){ .la-reqs{grid-template-columns:1fr 1fr} }
 .la-ro{border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:9px 11px;font-size:15px;line-height:1.4;white-space:pre-wrap;min-height:40px}
 .la-forow{cursor:pointer} .la-forow:active{background:var(--surface)}
-.la-star{font-size:18px;line-height:1;color:var(--steel-light);padding:0 4px 0 0;vertical-align:-1px}
-.la-star.on{color:var(--amber)}
+.la-star{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;line-height:1;
+  color:var(--steel);background:var(--surface);border:1px solid var(--line);border-radius:6px;
+  padding:4px 7px;margin-right:6px;vertical-align:1px}
+.la-star.on{color:#fff;background:var(--amber);border-color:var(--amber)}
 
 /* ---- mobile task cards: identity on top, 3 stacked week rows of 7 day cells (no sideways scroll) ---- */
 .la-tcard{border:1px solid var(--line);border-radius:11px;padding:10px;margin-bottom:10px;background:var(--card)}
@@ -313,3 +321,24 @@ input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
 .la-finish{display:flex;flex-direction:column;gap:10px}
 .la-done{display:flex;align-items:center;justify-content:center;gap:10px;padding:11px;
   border-radius:11px;background:var(--green-soft);color:var(--green);font-weight:700;font-size:16px}
+
+/* ---------- picking a job (no typing) ---------- */
+.la-picklist{display:flex;flex-direction:column;gap:9px;max-height:52vh;overflow:auto;margin-bottom:6px}
+.la-pick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;
+  min-height:60px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;
+  background:var(--card);text-align:left;cursor:pointer}
+.la-pick:active{background:var(--surface)}
+.la-pick .p-job{font-family:'JetBrains Mono',monospace;font-size:17px;font-weight:700;color:var(--blue)}
+.la-pick .p-name{font-size:15px;color:var(--steel)}
+.la-other{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.la-otherrow{display:flex;gap:9px;align-items:stretch;margin-top:7px}
+.la-otherrow .la-in{flex:1;min-width:0}
+
+/* On a phone a whole week has to fit without sliding the grid — that is the one thing the paper
+   sheet does better. 100px for the job + 7 x 37px of days lands inside a 390px screen. */
+@media(max-width:430px){
+  table.la-mp .tcol,.la-mp td.tcol{min-width:100px;max-width:100px;padding:5px 6px}
+  .la-mp .dh,.la-mp td.day{width:37px;min-width:37px}
+  .la-mp td.day input{font-size:19px}
+  .la-mp .tc-job{font-size:14px} .la-mp .tc-name{font-size:12.5px} .la-mp .tc-cls{font-size:12.5px}
+}

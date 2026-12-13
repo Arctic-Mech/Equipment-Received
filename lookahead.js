@@ -172,7 +172,7 @@ function navFor(role){
 function render(){
   // While the user is typing in a grid cell, a row field, or a notes box, don't rebuild under them.
   const ae=document.activeElement;
-  if(ae && ae.closest && ae.closest("#laMain [data-mp], #laMain [data-req], #laMain [data-rowjob], #laMain [data-rowname], #laMain [data-rowtext], #laMain [data-pmjob]")) return;
+  if(ae && ae.closest && ae.closest("#laMain [data-mp], #laMain [data-req], #laMain [data-pmjob]")) return;
 
   if($("laWhoName")){ if(USER){ $("laWhoAv").textContent=((USER.first[0]||"")+(USER.last[0]||"")).toUpperCase(); $("laWhoName").textContent=USER.first; }
     else { $("laWhoAv").textContent="?"; $("laWhoName").textContent="Sign in"; } }
@@ -226,7 +226,7 @@ async function ensureCurrentWeek(){
   if(prior){
     // Roll the grid forward one week: each task's days shift left by 7; keep tasks with work left.
     tasks=(prior.tasks||[]).map(t=>{ const d=taskDays(t), nd=new Array(21).fill(0);
-      for(let i=0;i<14;i++) nd[i]=d[i+7]; return {id:rid(),job:t.job,text:t.text,days:nd}; })
+      for(let i=0;i<14;i++) nd[i]=d[i+7]; return {id:rid(),job:t.job,cls:rowCls(t),text:t.text,days:nd}; })
       .filter(t=>t.days.some(n=>n>0));
     reqs={...(prior.reqs||{})};
     // Carry day-detail tasks forward too: shift each one's start back a week, keep the part still ahead.
@@ -241,41 +241,94 @@ async function ensureCurrentWeek(){
   catch(e){ fbNote(e,"ensureWeek"); }
   finally{ ensuringWeek=false; }
 }
-// The spreadsheet grid: task/job column (sticky) + 21 day columns (M–S x3) + a Men total, and a
-// TOTAL/day row. editable=true shows inline inputs; false shows plain numbers. Scrolls sideways.
+/* Every job on the sheet carries exactly two rows: journeymen and apprentices. The foreman picks
+   the job from a list and then only ever types digits — no task text, no project name, no job
+   number keyed in by hand. Older sheets stored one untyped row per job; those read as journeymen. */
+const ROW_CLS = [["jw","Journeymen"],["app","Apprentices"]];
+const rowCls  = t => (t && t.cls==="app") ? "app" : "jw";
+const clsLabel= c => (ROW_CLS.find(x=>x[0]===c)||ROW_CLS[0])[1];
+/* Old sheets could carry several rows for the same job, one per task. One job now means one pair of
+   rows, so those are added together the first time the sheet is opened — nobody's numbers are lost,
+   they just land on the journeyman line where they were already being counted. */
+function mergeDupRows(w){
+  const seen=new Map(); const out=[]; let changed=false;
+  (w.tasks||[]).forEach(t=>{ const key=(t.job||"").trim()+"|"+rowCls(t); const prev=seen.get(key);
+    if(!prev){ const row={...t, cls:rowCls(t), days:taskDays(t)}; seen.set(key,row); out.push(row); if(t.cls!==row.cls) changed=true; return; }
+    const d=taskDays(t); for(let i=0;i<21;i++) prev.days[i]+=d[i];
+    if(!prev.text && t.text) prev.text=t.text;
+    changed=true; });
+  if(changed) w.tasks=out;
+  return changed;
+}
+// The jobs on a sheet, in the order they were added, each with its two rows (missing ones stubbed).
+function sheetJobs(w){
+  const order=[], byJob={};
+  (w.tasks||[]).forEach(t=>{ const job=(t.job||"").trim();
+    if(!(job in byJob)){ byJob[job]={}; order.push(job); }
+    byJob[job][rowCls(t)]=t; });
+  return order.map(job=>({ job, rows: ROW_CLS.map(([c])=>byJob[job][c] || {id:"", job, cls:c, days:[]}) }));
+}
+// The two rows a job gets when it is added.
+const newJobRows = job => ROW_CLS.map(([c])=>({id:rid(), job, cls:c, text:"", days:new Array(21).fill(0)}));
+
+// The spreadsheet grid: job column (sticky) + 21 day columns (M–S x3) + a Men total, and a
+// TOTAL/day row. editable=true shows number boxes; false shows plain numbers. Scrolls sideways.
 function mpGrid(w, editable){
-  const tasks=w.tasks||[];
+  const jobs=sheetJobs(w);
   let head=`<tr><th class="tcol" rowspan="2">Job</th>`;
   for(let wk=0;wk<3;wk++) head+=`<th colspan="7" class="wkh w${wk+1}">Week ${wk+1}</th>`;
   head+=`<th class="men" rowspan="2">Men</th></tr><tr>`;
   for(let i=0;i<21;i++) head+=`<th class="dh w${Math.floor(i/7)+1}">${DAY_LBL[i%7]}<span>${dayDM(i)}</span></th>`;
   head+=`</tr>`;
   let body="";
-  tasks.forEach(t=>{ const days=taskDays(t), men=days.reduce((a,b)=>a+b,0);
-    // Left column: job number on top, project name stacked under it (no task text — tasks live in Day Detail).
-    const left = editable
-      ? `<div class="jcell">`
-        +`<div class="jtop"><input class="rin rin-job" data-rowjob="${esc(t.id)}" list="laJobList" value="${esc(t.job||"")}" placeholder="Job #" autocomplete="off">`
-        +`<button class="rin-del" data-lataskdel="${esc(t.id)}" title="Delete this job">✕</button></div>`
-        +`<input class="rin rin-name" data-rowname="${esc(t.id)}" value="${esc(jobNameFor(t.job))}" placeholder="Project name">`
-        +`</div>`
-      : `<div class="jcell ro"><span class="tc-job">${esc(t.job||"—")}</span>`
-        +`<span class="tc-name">${esc(jobNameFor(t.job)||"")}</span></div>`;
-    body+=`<tr><td class="tcol">${left}</td>`;
-    for(let i=0;i<21;i++){ const v=days[i];
-      body+= editable
-        ? `<td class="day w${Math.floor(i/7)+1}"><input inputmode="numeric" maxlength="2" data-mp="${esc(t.id)}|${i}" value="${v||""}"></td>`
-        : `<td class="day w${Math.floor(i/7)+1}">${v||""}</td>`; }
-    body+=`<td class="men num">${men||""}</td></tr>`;
+  jobs.forEach(({job,rows})=>{
+    rows.forEach((t,ri)=>{ const days=taskDays(t), men=days.reduce((a,b)=>a+b,0), c=rowCls(t);
+      // The job number sits on the first of its two rows; the second just names the second trade level.
+      const left=`<div class="jcell ro">`
+        + (ri===0
+            ? `<span class="tc-job">${esc(job||"—")}${editable?`<button class="rin-del" data-lajobdel="${esc(job)}" title="Take this job off the sheet">×</button>`:""}</span>`
+              +`<span class="tc-name">${esc(jobNameFor(job)||"")}</span>`
+            : "")
+        + `<span class="tc-cls ${c}">${clsLabel(c)}</span></div>`;
+      body+=`<tr class="r-${c}${ri===0?" jstart":""}"><td class="tcol">${left}</td>`;
+      for(let i=0;i<21;i++){ const v=days[i];
+        body+= editable
+          ? `<td class="day w${Math.floor(i/7)+1}"><input inputmode="numeric" maxlength="2" data-mp="${esc(job)}|${c}|${i}" value="${v||""}"></td>`
+          : `<td class="day w${Math.floor(i/7)+1}">${v||""}</td>`; }
+      body+=`<td class="men num">${men||""}</td></tr>`;
+    });
   });
-  const tot=new Array(21).fill(0); tasks.forEach(t=>{ const d=taskDays(t); for(let i=0;i<21;i++) tot[i]+=d[i]; });
+  const tot=new Array(21).fill(0); (w.tasks||[]).forEach(t=>{ const d=taskDays(t); for(let i=0;i<21;i++) tot[i]+=d[i]; });
   let totrow=`<tr class="totr"><td class="tcol">TOTAL / day</td>`;
   for(let i=0;i<21;i++) totrow+=`<td class="day num w${Math.floor(i/7)+1}">${tot[i]||""}</td>`;
   totrow+=`<td class="men num">${tot.reduce((a,b)=>a+b,0)||""}</td></tr>`;
-  const dir = editable ? jobDirectory() : {};
-  const dl = editable ? `<datalist id="laJobList">${Object.keys(dir).sort().map(n=>`<option value="${esc(n)}">${esc(dir[n]||"")}</option>`).join("")}</datalist>` : "";
-  const empty = `<tr><td class="tcol">${editable?"No rows yet — tap “Add row”.":"No rows."}</td><td colspan="22"></td></tr>`;
-  return `${dl}<div class="la-grid"><table class="la-mp"><thead>${head}</thead><tbody>${body||empty}${totrow}</tbody></table></div>`;
+  const empty = `<tr><td class="tcol">${editable?"No jobs yet — tap the button below.":"No jobs."}</td><td colspan="22"></td></tr>`;
+  return `<div class="la-grid"><table class="la-mp"><thead>${head}</thead><tbody>${body||empty}${totrow}</tbody></table></div>`;
+}
+/* Picking a job: every job the site already knows about, as one big button each. Typing is the
+   fallback for a job the site has never seen, not the way in. */
+function addJobModal(){
+  const w=sheetDoc(); if(!w){ toast("Loading…"); return; }
+  const on=new Set((w.tasks||[]).map(t=>(t.job||"").trim()));
+  const dir=jobDirectory();
+  const avail=Object.keys(dir).filter(n=>n && !on.has(n)).sort();
+  const list=avail.length
+    ? `<div class="la-picklist">${avail.map(n=>`<button type="button" class="la-pick" data-lapickjob="${esc(n)}">
+         <span class="p-job">${esc(n)}</span><span class="p-name">${esc(dir[n]||"")}</span></button>`).join("")}</div>`
+    : `<div class="la-sub">Every job the site knows about is already on your sheet.</div>`;
+  openModal("Add a job", `${list}
+    <div class="la-other"><div class="la-sub">Not in the list?</div>
+      <div class="la-otherrow"><input class="la-in" id="laOtherJob" placeholder="Job number" inputmode="numeric"
+        autocomplete="off" autocorrect="off" spellcheck="false">
+      <button class="la-btn" id="laOtherAdd">Add</button></div></div>`);
+}
+function addJobToSheet(num){
+  const job=normJob(num); if(!job) return;
+  const w=sheetDoc(); if(!w) return;
+  if((w.tasks||[]).some(t=>(t.job||"").trim()===job)){ toast(`${job} is already on your sheet`); closeModal(); return; }
+  w.tasks=(w.tasks||[]).concat(newJobRows(job));
+  upsertJob(w, job, jobNameFor(job)||"");
+  closeModal(); writeWeek(w).then(render);
 }
 // The crew total for each of the 21 days, summed across every task.
 function dayCrewTotals(w){ const tot=new Array(21).fill(0); (w.tasks||[]).forEach(t=>{ const d=taskDays(t); for(let i=0;i<21;i++) tot[i]+=d[i]; }); return tot; }
@@ -291,26 +344,33 @@ function getDayTasks(w){
   return out;
 }
 const tasksForDay=(list,i)=>list.filter(t=>i>=t.start && i<t.start+t.span);
-// A big 3-week calendar (like the delivery calendar): one large box per day. Each box shows that day's
-// job badges (from the manpower grid) and the tasks planned for it. Tap a day to add/read tasks.
+/* The three weeks, a day to a line. Seven boxes across a phone leaves about 45px a box, which is
+   not enough to read a job number or a sentence — so the days run down the page instead, each one
+   wide enough for its date, its head count, its job numbers and the work spelled out in full.
+   Scrolling costs nothing; squinting does. Tap a day to add or read what is happening. */
 function dayCalendar(w, editable){
   const crew=dayCrewTotals(w), badges=dayJobBadges(w), dtasks=getDayTasks(w), todayIso=isoD(new Date());
-  let h=`<div class="la-cal">`;
-  h+=DAY_FULL.map(d=>`<div class="cdow">${d}</div>`).join("");
+  let h=`<div class="la-days">`;
   for(let wk=0;wk<3;wk++){
-    h+=`<div class="cwk w${wk+1}">Week ${wk+1} · ${esc(weekRangeLabel(weekStartN(wk)))}</div>`;
+    h+=`<section class="dcol w${wk+1}"><div class="dwk">Week ${wk+1} · ${esc(weekRangeLabel(weekStartN(wk)))}</div>`;
     for(let d=0;d<7;d++){ const i=wk*7+d, c=crew[i]||0, iso=dayIso(i);
-      const num=new Date(iso+"T00:00:00").getDate();
       const dts=tasksForDay(dtasks,i), jb=badges[i];
-      const cls=`cday w${wk+1}${iso===todayIso?" today":""}${dts.length?" has":""}`;
-      const badgeHTML=jb.length?`<div class="cbadges">${jb.map(j=>`<span class="jbadge">${esc(j)}</span>`).join("")}</div>`:"";
-      const taskHTML=dts.length?`<div class="ctasks">${dts.map(t=>`<div class="ctask">${t.start<i?"› ":""}${esc(t.text)}</div>`).join("")}</div>`
-        :(editable?`<div class="ctasks"><span class="cadd">＋</span></div>`:"");
-      const inner=`<div class="cday-top"><span class="cnum">${num}</span>${c?`<span class="ccrew">👷 ${c}</span>`:""}</div>${badgeHTML}${taskHTML}`;
+      const quiet=!c && !dts.length;
+      const cls=`drow w${wk+1}${iso===todayIso?" today":""}${quiet?" quiet":""}`;
+      const head=`<div class="dr-when"><span class="dr-dow">${DAY_FULL[d]}</span>`
+        +`<span class="dr-date">${esc(dayDM(i))}</span>`
+        +(iso===todayIso?`<span class="dr-today">Today</span>`:"")+`</div>`;
+      const meta=`<div class="dr-meta">${c?`<span class="dr-crew">${c} men</span>`:""}`
+        +(jb.length?jb.map(j=>`<span class="jbadge">${esc(j)}</span>`).join(""):"")+`</div>`;
+      const tasks=dts.length
+        ? `<div class="dr-tasks">${dts.map(t=>`<div class="ctask">${t.start<i?`<span class="cont">carries on</span> `:""}${esc(t.text)}</div>`).join("")}</div>`
+        : ((editable && !quiet)?`<div class="dr-add">Tap to say what is happening</div>`:"");
+      const inner=`${head}<div class="dr-body">${meta}${tasks}</div>`;
       h+= editable ? `<button class="${cls}" data-daynote="${i}">${inner}</button>`
         : (dts.length ? `<button class="${cls}" data-daynoteview="${i}">${inner}</button>`
              : `<div class="${cls} flat">${inner}</div>`);
     }
+    h+=`</section>`;
   }
   return h+`</div>`;
 }
@@ -372,9 +432,9 @@ function renderSheet(w, opts){
   /* The two things a foreman actually has to do, numbered so it is obvious there are only two. */
   h+=`<div class="la-card gridcard">${own?`<div class="la-step">Step 1</div>`:""}
     <div class="la-h">How many people on each job</div>
-    <div class="la-sub">${editable?"Type the job number, then how many people you need each day.":"How many people on each job, each day."}</div>
+    <div class="la-sub">${editable?"Pick a job, then put the number of men you need under each day.":"Men needed on each job, each day."}</div>
     ${mpGrid(w,editable)}
-    ${editable?`<button class="la-btn ${rows?"soft":""} wide" id="laAddRow" style="margin-top:10px">${rows?"+ Add row":"+ Add your first job"}</button>`:""}</div>`;
+    ${editable?`<button class="la-btn ${rows?"soft":""} wide" id="laAddRow" style="margin-top:10px">${rows?"+ Add another job":"+ Add your first job"}</button>`:""}</div>`;
 
   h+=`<div class="la-card">${own?`<div class="la-step">Step 2</div>`:""}
     <div class="la-h">What is happening each day</div>
@@ -408,6 +468,7 @@ function renderSheet(w, opts){
 function renderMine(){
   ensureCurrentWeek();
   const w=myWeek(CUR_WEEK) || {id:weekDocId(USER.id,CUR_WEEK),foremanId:USER.id,foremanName:(USER.first+" "+USER.last).trim(),trade:myTrade(),weekStart:CUR_WEEK,tasks:[],reqs:{}};
+  if(mergeDupRows(w) && w.id) writeWeek(w);
   renderSheet(w,{editable:true,own:true});
 }
 
@@ -423,7 +484,7 @@ function renderForemanSheet(foremanId){
 /* ---------------- HISTORY (foreman, read-only) ---------------- */
 function renderHistory(){
   const weeks=LA_WEEKS.filter(w=>w.foremanId===USER.id && w.weekStart<CUR_WEEK).sort((a,b)=>b.weekStart<a.weekStart?-1:1);
-  if(!weeks.length){ $("laMain").innerHTML=`<div class="la-empty"><div class="ico">🗂️</div><h3>No history yet</h3><p>Your past weeks show up here once a new week begins.</p></div>`; return; }
+  if(!weeks.length){ $("laMain").innerHTML=`<div class="la-empty"><h3>No history yet</h3><p>Your past weeks show up here once a new week begins.</p></div>`; return; }
   const sel=histWeek||weeks[0].weekStart;
   const w=weeks.find(x=>x.weekStart===sel)||weeks[0];
   SHEET_DOC_ID=w.id||null; SHEET_FALLBACK=w;
@@ -446,18 +507,18 @@ function myManagedSet(){ return new Set(jobsInPlay().filter(managingJob)); }
 /* ---------------- FOREMEN LIST (management, view only) ---------------- */
 function foremanRow(p){ const w=weekFor(p.id,CUR_WEEK);
   const men=w?(w.tasks||[]).reduce((s,t)=>s+taskDays(t).reduce((a,b)=>a+b,0),0):0;
-  const tasks=w?(w.tasks||[]).length:0;
+  const jobs=w?new Set((w.tasks||[]).map(t=>(t.job||"").trim()).filter(Boolean)).size:0;
   const done=w&&w.dateCompleted; const on=myFavForemen().includes(p.id);
   return `<div class="la-card la-forow" data-laopenforeman="${esc(p.id)}">
-    <div class="c-head"><span class="c-type"><button class="la-star ${on?"on":""}" data-lafavforeman="${esc(p.id)}" title="Pin to top">${on?"★":"☆"}</button> ${esc((p.first+" "+p.last).trim())} <span class="la-badge">${esc(TRADES[p.laTrade]||"trade?")}</span></span>
+    <div class="c-head"><span class="c-type"><button class="la-star ${on?"on":""}" data-lafavforeman="${esc(p.id)}" title="Pin to top">${on?"Pinned":"Pin"}</button> ${esc((p.first+" "+p.last).trim())} <span class="la-badge">${esc(TRADES[p.laTrade]||"trade?")}</span></span>
       ${done?`<span class="la-badge ok">done ${esc(w.dateCompleted)}</span>`:`<span class="la-badge">in progress</span>`}</div>
-    <div class="la-sub" style="margin-top:6px">${tasks} task${tasks===1?"":"s"} · ${men} man-day${men===1?"":"s"} planned · tap to open ›</div></div>`;
+    <div class="la-sub" style="margin-top:6px">${jobs} job${jobs===1?"":"s"} · ${men} man-day${men===1?"":"s"} planned · tap to open ›</div></div>`;
 }
 function renderForemenList(){
   const fav=myFavForemen();
   const sortF=(a,b)=>{ const fa=fav.includes(a.id),fb=fav.includes(b.id); if(fa!==fb) return fa?-1:1; return nameNorm(a.first,a.last)<nameNorm(b.first,b.last)?-1:1; };
   const foremen=PEOPLE.filter(p=>roleOf(p)==="foreman");
-  if(!foremen.length){ $("laMain").innerHTML=`<div class="la-card"><div class="la-h">Foremen — This Week</div></div><div class="la-empty"><div class="ico">👷</div><h3>No foremen yet</h3><p>Set someone to Foreman in the main app: Admin → Manage People → Look-Ahead.</p></div>`; return; }
+  if(!foremen.length){ $("laMain").innerHTML=`<div class="la-card"><div class="la-h">Foremen — This Week</div></div><div class="la-empty"><h3>No foremen yet</h3><p>Set someone to Foreman in the main app: Admin → Manage People → Look-Ahead.</p></div>`; return; }
   const managed=myManagedSet();
   const onMine=p=>{ const w=weekFor(p.id,CUR_WEEK); return w && (w.tasks||[]).some(t=>managed.has(t.job)); };
   const mine=foremen.filter(onMine).sort(sortF);
@@ -501,8 +562,8 @@ function renderLabor(){
   let h=`<div class="la-card"><div class="la-h">Upcoming Labor Needs</div>
     <div class="la-sub">Biggest crew needed each week. Amber means a jump from the week before.</div>
     <div class="la-row" style="margin-bottom:8px">Sort: <button class="mini ${laborSort==="job"?"on":""}" data-lasort="job">By job</button><button class="mini ${laborSort==="trade"?"on":""}" data-lasort="trade">By trade</button></div>
-    <button class="la-btn soft" id="laExportLabor">⬇ Export labor report (Excel)</button></div>`;
-  if(!rows.length){ h+=`<div class="la-empty"><div class="ico">👷</div><h3>No labor planned yet</h3><p>It fills in as foremen fill out their lookaheads.</p></div>`; $("laMain").innerHTML=h; return; }
+    <button class="la-btn soft" id="laExportLabor">Export labor report (Excel)</button></div>`;
+  if(!rows.length){ h+=`<div class="la-empty"><h3>No labor planned yet</h3><p>It fills in as foremen fill out their lookaheads.</p></div>`; $("laMain").innerHTML=h; return; }
   const managed=myManagedSet();
   if(!managed.size){ h+=laborTable(rows); $("laMain").innerHTML=h; return; }
   const mine=rows.filter(r=>managed.has(r.job));
@@ -523,13 +584,13 @@ function jobCardHTML(num){
   const foremen=[...new Set(LA_WEEKS.filter(w=>w.weekStart===CUR_WEEK && (w.tasks||[]).some(t=>t.job===num)).map(w=>w.foremanName))];
   const pms=pmsForJob(num);
   return `<div class="la-card la-forow" data-laopenjob="${esc(num)}">
-    <div class="c-head"><span class="c-type"><button class="la-star ${on?"on":""}" data-lafavjob="${esc(num)}" title="Pin to top">${on?"★":"☆"}</button> ${esc(num)} <span class="la-sub">${esc(jobNameFor(num)||"")}</span></span></div>
+    <div class="c-head"><span class="c-type"><button class="la-star ${on?"on":""}" data-lafavjob="${esc(num)}" title="Pin to top">${on?"Pinned":"Pin"}</button> ${esc(num)} <span class="la-sub">${esc(jobNameFor(num)||"")}</span></span></div>
     <div class="la-sub" style="margin-top:6px"><b>Foremen:</b> ${esc(foremen.join(", ")||"—")}${pms.length?` · <b>PM:</b> ${esc(pms.join(", "))}`:""} · tap to open ›</div></div>`;
 }
 function renderJobs(){
   const fav=myFavJobs();
   const all=jobsInPlay();
-  if(!all.length){ $("laMain").innerHTML=`<div class="la-card"><div class="la-h">Jobs</div></div><div class="la-empty"><div class="ico">📁</div><h3>No jobs yet</h3></div>`; return; }
+  if(!all.length){ $("laMain").innerHTML=`<div class="la-card"><div class="la-h">Jobs</div></div><div class="la-empty"><h3>No jobs yet</h3></div>`; return; }
   const managed=all.filter(managingJob).sort((a,b)=>a<b?-1:1);
   const mset=new Set(managed);
   const others=all.filter(n=>!mset.has(n)).sort((a,b)=>{ const fa=fav.includes(a), fb=fav.includes(b); if(fa!==fb) return fa?-1:1; return a<b?-1:1; });
@@ -583,7 +644,7 @@ function fillDayTaskModal(i){
   const maxSpan=21-i, curSpan=editing?editing.span:1;
   const list=here.length?here.map(t=>{
       const meta=[t.span>1?`${t.span} days`:"", t.start!==i?`from ${dayDM(t.start)}`:""].filter(Boolean).join(" · ");
-      return `<div class="dt-row"><button class="dt-edit" data-dtedit="${esc(t.id)}">${esc(t.text)}${meta?`<span class="dt-meta">${esc(meta)}</span>`:""}</button><button class="dt-del" data-dtdel="${esc(t.id)}" title="Remove">✕</button></div>`;
+      return `<div class="dt-row"><button class="dt-edit" data-dtedit="${esc(t.id)}">${esc(t.text)}${meta?`<span class="dt-meta">${esc(meta)}</span>`:""}</button><button class="dt-del" data-dtdel="${esc(t.id)}" title="Remove">×</button></div>`;
     }).join(""):`<div class="dt-empty">No tasks on this day yet.</div>`;
   const spanOpts=Array.from({length:maxSpan},(_,k)=>k+1).map(n=>`<option value="${n}"${n===curSpan?" selected":""}>${n===1?"Just this day":n+" days"}</option>`).join("");
   $("dtWrap").innerHTML=`
@@ -633,9 +694,12 @@ document.addEventListener("click", e=>{
   const open=e.target.closest("[data-laopenforeman]"); if(open){ viewForemanId=open.dataset.laopenforeman; render(); return; }
   const openJ=e.target.closest("[data-laopenjob]"); if(openJ){ viewJobNumber=openJ.dataset.laopenjob; render(); return; }
 
-  if(e.target.closest("#laAddRow")){ const w=sheetDoc(); if(!w){ toast("Loading…"); return; } w.tasks=(w.tasks||[]).concat({id:rid(),job:"",text:"",days:new Array(21).fill(0)}); writeWeek(w).then(render); return; }
-  const td=e.target.closest("[data-lataskdel]"); if(td){ const w=sheetDoc(); if(!w) return; const t=(w.tasks||[]).find(x=>x.id===td.dataset.lataskdel);
-    if(t && confirm("Delete this row?")){ w.tasks=w.tasks.filter(x=>x.id!==t.id); writeWeek(w).then(render); } return; }
+  if(e.target.closest("#laAddRow")){ addJobModal(); return; }
+  const pj=e.target.closest("[data-lapickjob]"); if(pj){ addJobToSheet(pj.dataset.lapickjob); return; }
+  if(e.target.closest("#laOtherAdd")){ const v=$("laOtherJob"); if(v && v.value.trim()) addJobToSheet(v.value); return; }
+  const jd=e.target.closest("[data-lajobdel]"); if(jd){ e.stopPropagation(); const w=sheetDoc(); if(!w) return;
+    const job=jd.dataset.lajobdel;
+    if(confirm(`Take ${job} off this week's sheet?`)){ w.tasks=(w.tasks||[]).filter(x=>(x.job||"").trim()!==job); writeWeek(w).then(render); } return; }
   const dn=e.target.closest("[data-daynote]"); if(dn){ dayTaskModal(Number(dn.dataset.daynote)); return; }
   const dnv=e.target.closest("[data-daynoteview]"); if(dnv){ dayTaskView(Number(dnv.dataset.daynoteview)); return; }
 
@@ -647,20 +711,14 @@ document.addEventListener("click", e=>{
 });
 // Grid cells and notes boxes save on change (blur). render() won't rebuild while one is focused.
 document.addEventListener("change", e=>{
-  const mp=e.target.closest("[data-mp]"); if(mp){ const [tid,di]=mp.dataset.mp.split("|"); const w=sheetDoc(); if(!w) return;
-    const t=(w.tasks||[]).find(x=>x.id===tid); if(!t) return; const days=taskDays(t); days[+di]=Math.max(0,Math.min(99,Number(mp.value)||0));
+  // A box is addressed by job + trade level, so a legacy sheet missing one of the two rows
+  // simply grows it the first time a number is put in.
+  const mp=e.target.closest("[data-mp]"); if(mp){ const [job,cls,di]=mp.dataset.mp.split("|"); const w=sheetDoc(); if(!w) return;
+    let t=(w.tasks||[]).find(x=>(x.job||"").trim()===job && rowCls(x)===cls);
+    if(!t){ t={id:rid(),job,cls,text:"",days:new Array(21).fill(0)}; w.tasks=(w.tasks||[]).concat(t); }
+    t.cls=cls; const days=taskDays(t); days[+di]=Math.max(0,Math.min(99,Number(mp.value)||0));
     t.days=days; mp.value=days[+di]||""; writeWeek(w); return; }
   const rq=e.target.closest("[data-req]"); if(rq){ const w=sheetDoc(); if(!w) return; w.reqs={...(w.reqs||{})}; w.reqs[rq.dataset.req]=rq.value; writeWeek(w); return; }
-  // Type the job number in a row; if it's a known job, fill its name into the row's name field.
-  const rj=e.target.closest("[data-rowjob]"); if(rj){ const w=sheetDoc(); if(!w) return; const t=(w.tasks||[]).find(x=>x.id===rj.dataset.rowjob); if(!t) return;
-    const num=normJob(rj.value); t.job=num; rj.value=num;
-    const nameInp=document.querySelector(`[data-rowname="${t.id}"]`); const known=jobNameFor(num);
-    if(nameInp && known && !nameInp.value.trim()) nameInp.value=known;
-    const name=(nameInp?nameInp.value:"").trim();
-    upsertJob(w, num, name); writeWeek(w); return; }
-  const rn=e.target.closest("[data-rowname]"); if(rn){ const w=sheetDoc(); if(!w) return; const t=(w.tasks||[]).find(x=>x.id===rn.dataset.rowname); if(!t) return;
-    if(t.job) upsertJob(w, t.job, rn.value.trim()); return; }
-  const rt=e.target.closest("[data-rowtext]"); if(rt){ const w=sheetDoc(); if(!w) return; const t=(w.tasks||[]).find(x=>x.id===rt.dataset.rowtext); if(!t) return; t.text=rt.value; writeWeek(w); return; }
   // Foreman types the PM name(s) for a job — stored on the shared job record.
   const pm=e.target.closest("[data-pmjob]"); if(pm){ const num=pm.dataset.pmjob; const names=pm.value.split(",").map(s=>s.trim()).filter(Boolean);
     const ex=LA_JOBS.find(j=>j.jobNumber===num);

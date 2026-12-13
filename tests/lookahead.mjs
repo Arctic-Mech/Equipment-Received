@@ -62,6 +62,16 @@ async function boot(user){
   await p.waitForTimeout(700);
   return {p,errs};
 }
+
+// --- no emoji anywhere on the page: the foremen asked for a plain sheet, not decorations. ---
+async function noEmoji(p){
+  return await p.evaluate(()=>{
+    const re=/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{FF00}-\u{FFEF}]/u;
+    const out=[]; const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    for(let n=walk.nextNode();n;n=walk.nextNode()){ const m=n.nodeValue.match(re); if(m) out.push(m[0]+" in "+n.nodeValue.trim().slice(0,40)); }
+    return out;
+  });
+}
 const JAREN ={first:"Jaren",last:"Eells",email:"jareneells@arctic.biz",id:"p-jaren-eells"};
 const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
 const MGR   ={first:"Morgan",last:"Reed",email:"morgan@arctic.biz",id:"p-mgr"};
@@ -86,30 +96,34 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const nav0=(await p.locator("#laNav button").first().innerText()).trim();
   chk(nav0==="My Look-Ahead",`foreman's first tab should be "My Look-Ahead", got ${JSON.stringify(nav0)}`);
   chk(await p.locator("table.la-mp").count()===1,"the spreadsheet grid is missing");
-  chk(await p.locator('[data-rowjob="t1"]').inputValue()==="25-0150","seeded job number not shown in its row");
-  chk(await p.locator('[data-rowtext]').count()===0,"task text should no longer be in the manpower grid");
-  chk(await p.locator("[data-rowjob]").count()===2,"expected 2 seeded rows");
-  chk(await p.locator('[data-mp^="t1|"]').count()===21,"task should have 21 day cells across (3 weeks x 7)");
+  // Nothing in the grid is typed any more: the job number is a label, and each job has exactly
+  // two rows of number boxes, journeymen and apprentices.
+  chk(await p.locator("[data-rowjob], [data-rowname], [data-rowtext]").count()===0,"the grid must not contain any typed fields");
+  chk(/25-0150/.test(await p.locator("table.la-mp").innerText()),"seeded job number not shown in the grid");
+  const gtxt=await p.locator("table.la-mp").innerText();
+  chk(/Journeymen/i.test(gtxt) && /Apprentices/i.test(gtxt),"the grid should have a journeyman row and an apprentice row");
+  chk(await p.locator('[data-mp^="25-0150|jw|"]').count()===21,"journeyman row should have 21 day boxes (3 weeks x 7)");
+  chk(await p.locator('[data-mp^="25-0150|app|"]').count()===21,"apprentice row should have 21 day boxes");
+  // the two seeded rows were both for one job, so they fold into that job's single pair of rows
+  chk(await p.locator("tr.jstart").count()===1,"one seeded job should give exactly one block of rows");
   // the six boxes exist, but folded away so the page opens short (opened further down)
   chk(await p.locator('[data-lacollap="reqs"]').count()===1,"no way to reach the requirement boxes");
 
   // edit a day cell
-  const cell=p.locator('[data-mp="t1|0"]'); await cell.fill("5"); await cell.press("Tab"); await p.waitForTimeout(300);
-  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&(w.data.tasks||[]).some(t=>t.id==="t1"&&t.days[0]===5))),"editing a day's crew did not save");
+  const cell=p.locator('[data-mp="25-0150|app|0"]'); await cell.fill("5"); await cell.press("Tab"); await p.waitForTimeout(300);
+  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&
+    (w.data.tasks||[]).some(t=>t.job==="25-0150"&&t.cls==="app"&&t.days[0]===5))),"an apprentice count did not save");
 
-  // add a row, type a known job -> name fills in and the job saves
-  await p.locator("#laAddRow").click(); await p.waitForTimeout(300);
-  chk(await p.locator("[data-rowjob]").count()===3,"Add row did not add a row");
-  const newId=await p.locator("[data-rowjob]").last().getAttribute("data-rowjob");
-  const jf=p.locator(`[data-rowjob="${newId}"]`); await jf.fill("25-0150"); await jf.press("Tab"); await p.waitForTimeout(300);
-  chk(await p.locator(`[data-rowname="${newId}"]`).inputValue()==="Riverside Medical","job-number autofill failed");
-  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laJobs"&&w.id==="25-0150")),"typing a job did not save it");
-
-  // a job known only from the equipment-received data fills its name too
-  await p.locator("#laAddRow").click(); await p.waitForTimeout(300);
-  const id2=await p.locator("[data-rowjob]").last().getAttribute("data-rowjob");
-  const jf2=p.locator(`[data-rowjob="${id2}"]`); await jf2.fill("26-0147"); await jf2.press("Tab"); await p.waitForTimeout(300);
-  chk(await p.locator(`[data-rowname="${id2}"]`).inputValue()==="Adventist Health","name didn't populate from the equipment data");
+  // adding a job is a tap, never typing: the picker lists the jobs the site already knows
+  await p.locator("#laAddRow").click(); await p.waitForTimeout(400);
+  chk(await p.locator('[data-lapickjob="26-0147"]').count()===1,"the job picker should offer 26-0147 from the equipment data");
+  chk(await p.locator('[data-lapickjob="25-0150"]').count()===0,"a job already on the sheet should not be offered again");
+  await p.locator('[data-lapickjob="26-0147"]').click(); await p.waitForTimeout(400);
+  chk(await p.locator("tr.jstart").count()===2,"picking a job did not add it to the grid");
+  chk(await p.locator('[data-mp^="26-0147|jw|"]').count()===21 && await p.locator('[data-mp^="26-0147|app|"]').count()===21,
+    "a picked job should come with both a journeyman and an apprentice row");
+  chk(/Adventist Health/.test(await p.locator("table.la-mp").innerText()),"the picked job's project name is missing");
+  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laJobs"&&w.id==="26-0147")),"picking a job did not save it");
 
   // PM entry with member suggestions — folded away until tapped, so the foreman's page is short
   chk(await p.locator('[data-pmjob="25-0150"]').count()===0,"the project-manager section should start folded away");
@@ -125,6 +139,9 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   await p.locator('[data-lacollap="reqs"]').click(); await p.waitForTimeout(300);
   chk(await p.locator(".la-reqs textarea").count()===6,"the six requirement boxes are missing once opened");
 
+  const emo=await noEmoji(p);
+  chk(emo.length===0,"the foreman's page must have no emoji: "+emo.join(" | "));
+
   // mark the week done
   await p.locator("#laMarkDone").click(); await p.waitForTimeout(250);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&w.data.dateCompleted)),"Mark done did not save");
@@ -137,9 +154,9 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const {p,errs}=await boot(ROLLY);
   await p.waitForTimeout(500);   // ensureCurrentWeek creates + rolls forward on open
   chk(await p.locator("table.la-mp").count()===1,"foreman grid didn't render");
-  chk(await p.locator('[data-rowjob]').first().inputValue()==="25-0150","last week's job did not carry forward");
+  chk(/25-0150/.test(await p.locator("table.la-mp").innerText()),"last week's job did not carry forward");
   // The day-detail task from week 2 last week should land in week 1 (Monday) now.
-  chk(/Rolled detail/.test(await p.locator('.la-cal [data-daynote="0"]').innerText()),"last week's day task did not roll forward");
+  chk(/Rolled detail/.test(await p.locator('.la-days [data-daynote="0"]').innerText()),"last week's day task did not roll forward");
   chk(await p.evaluate(cur=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&w.id===("p-rolly__"+cur)),CUR),"current-week doc wasn't auto-created");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
@@ -148,21 +165,21 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
 // --- 2c. Day-detail calendar: job badges from manpower + adding a task with a multi-day span. ---
 {
   const {p,errs}=await boot(JAREN);
-  chk(await p.locator(".la-cal").count()===1,"the 3-week day-detail calendar is missing");
-  chk(await p.locator(".la-cal .cday").count()===21,"the calendar should have 21 day boxes (3 weeks x 7)");
+  chk(await p.locator(".la-days").count()===1,"the 3-week day-detail calendar is missing");
+  chk(await p.locator(".la-days .drow").count()===21,"the day list should have 21 days (3 weeks x 7)");
   // Monday wk1 has crew on job 25-0150, so its badge should show inside that day box.
-  chk(/25-0150/.test(await p.locator('.la-cal [data-daynote="0"]').innerText()),"job-number badge missing on a day with crew");
+  chk(/25-0150/.test(await p.locator('.la-days [data-daynote="0"]').innerText()),"job-number badge missing on a day with crew");
   // The seeded 3-day task shows on Mon/Tue/Wed of week 1.
-  chk(/Hang duct mains/.test(await p.locator('.la-cal [data-daynote="2"]').innerText()),"multi-day task not carried across its days");
-  chk(await p.locator('.la-cal [data-daynote="3"]').getAttribute("class").then(c=>!/\bhas\b/.test(c)),"a task spanning 3 days should not reach the 4th day");
+  chk(/Hang duct mains/.test(await p.locator('.la-days [data-daynote="2"]').innerText()),"multi-day task not carried across its days");
+  chk(!/Hang duct mains/.test(await p.locator('.la-days [data-daynote="3"]').innerText()),"a task spanning 3 days should not reach the 4th day");
   // Open Thursday wk1 and add a task that carries for 2 days.
-  await p.locator('.la-cal [data-daynote="3"]').click(); await p.waitForTimeout(250);
+  await p.locator('.la-days [data-daynote="3"]').click(); await p.waitForTimeout(250);
   chk(await p.locator("#laModal.show").count()===1,"day-task modal did not open");
   chk(await p.locator("#dtText").count()===1 && await p.locator("#dtSpan").count()===1,"task form (text + days) missing");
   await p.locator("#dtText").fill("Crane pick"); await p.locator("#dtSpan").selectOption("2"); await p.locator("#dtSave").click(); await p.waitForTimeout(300);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&Array.isArray(w.data.dayTasks)
      && w.data.dayTasks.some(t=>t.text==="Crane pick"&&t.start===3&&t.span===2))),"day task did not save to laWeeks.dayTasks");
-  chk(/Crane pick/.test(await p.locator('.la-cal [data-daynote="4"]').innerText()),"the 2-day task did not carry to the next day");
+  chk(/Crane pick/.test(await p.locator('.la-days [data-daynote="4"]').innerText()),"the 2-day task did not carry to the next day");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -186,8 +203,8 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   chk(await p.locator("[data-mp]").count()===0,"management view must be read-only — no editable day cells");
   chk(await p.locator("#laAddRow").count()===0,"management must not see Add row");
   // Day-detail tasks are visible (read-only) to management in the calendar.
-  chk(/Hang duct mains/.test(await p.locator(".la-cal").innerText()),"day-detail task not shown to management");
-  chk(await p.locator('.la-cal [data-daynote]').count()===0,"management must not get editable day boxes");
+  chk(/Hang duct mains/.test(await p.locator(".la-days").innerText()),"day-detail task not shown to management");
+  chk(await p.locator('.la-days [data-daynote]').count()===0,"management must not get editable day boxes");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
