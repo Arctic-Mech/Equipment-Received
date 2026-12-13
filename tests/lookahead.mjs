@@ -15,6 +15,7 @@ function isoD(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2
 function mondayOf(d){ const x=new Date(d); const off=(x.getDay()+6)%7; x.setDate(x.getDate()-off); x.setHours(0,0,0,0); return x; }
 const CUR=isoD(mondayOf(new Date()));
 const PREV=isoD(new Date(new Date(CUR+"T00:00:00").getTime()-7*86400000));
+const OLD=isoD(new Date(new Date(CUR+"T00:00:00").getTime()-42*86400000));   // six weeks back
 const wk=id=>`${id}__${CUR}`;
 const days=(...pairs)=>{ const a=new Array(21).fill(0); pairs.forEach(([i,v])=>a[i]=v); return a; };
 
@@ -24,6 +25,8 @@ function seed(){
       "p-jaren-eells":{first:"Jaren",last:"Eells",email:"jareneells@arctic.biz",laRole:"foreman",laTrade:"sheet"},
       // Rolly is a foreman with a PRIOR week but none this week — used for the Create / roll-forward flow.
       "p-rolly":{first:"Rolly",last:"Banks",email:"rolly@arctic.biz",laRole:"foreman",laTrade:"piping"},
+      // Stan's last sheet is six weeks old — it must NOT come back looking like this week.
+      "p-stan":{first:"Stan",last:"Pike",email:"stan@arctic.biz",laRole:"foreman",laTrade:"sheet"},
       "p-mgr":{first:"Morgan",last:"Reed",email:"morgan@arctic.biz",laRole:"management"},
       // Tanner has NO Look-Ahead role — he should get the view only by being named a PM.
       "p-tanner":{first:"Tanner",last:"Owen",email:"tanner@arctic.biz"},
@@ -47,6 +50,11 @@ function seed(){
       [`p-rolly__${PREV}`]:{foremanId:"p-rolly",foremanName:"Rolly Banks",trade:"piping",weekStart:PREV,
         tasks:[{id:"r1",job:"25-0150",text:"Rolled task",days:days([7,2],[8,2])}],
         dayTasks:[{id:"rd1",text:"Rolled detail",start:7,span:1}], reqs:{}},
+      // Stan's only sheet is six weeks old. Its numbers say nothing about now.
+      [`p-stan__${OLD}`]:{foremanId:"p-stan",foremanName:"Stan Pike",trade:"sheet",weekStart:OLD,
+        tasks:[{id:"s1",job:"25-0150",text:"",cls:"jw",days:days([0,6],[1,6],[7,4])}],
+        dayTasks:[{id:"sd1",text:"Stale detail",start:7,span:3,men:4,job:"25-0150"}],
+        reqs:{labor:"Stale note"}, dateCompleted:""},
     },
     laMeta:{ seed:{seeded:true,removed:false} },   // disable auto-seed in tests
   };
@@ -74,6 +82,7 @@ async function noEmoji(p){
 }
 const JAREN ={first:"Jaren",last:"Eells",email:"jareneells@arctic.biz",id:"p-jaren-eells"};
 const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
+const STAN  ={first:"Stan",last:"Pike",email:"stan@arctic.biz",id:"p-stan"};
 const MGR   ={first:"Morgan",last:"Reed",email:"morgan@arctic.biz",id:"p-mgr"};
 const TANNER={first:"Tanner",last:"Owen",email:"tanner@arctic.biz",id:"p-tanner"};
 const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
@@ -144,17 +153,31 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
 
   // --- a day with several pieces of work at once: 10 men split 5 / 3 / 2 ---
   await p.locator('[data-daynote="0"]').click(); await p.waitForTimeout(400);
-  chk(await p.locator("[data-dtmen]").count()>0,"there should be tap buttons for how many men are on a task");
-  await p.locator("#dtText").fill("Sleeve the shafts");
-  await p.locator('[data-dtmen="2"]').click();
-  await p.locator('[data-dtjob="25-0150"]').click();
-  await p.locator("#dtSave").click(); await p.waitForTimeout(500);
+  // Monday already has a seeded task, so there must be its card AND a blank one ready below it.
+  chk(await p.locator(".dt-card:not(.new)").count()===1,"the day's existing task should show as its own card");
+  chk(await p.locator(".dt-card.new").count()===1,"a blank card to add another task should always be ready");
+  const nu=p.locator(".dt-card.new");
+  await nu.locator('[data-f="text"]').fill("Sleeve the shafts");
+  await nu.locator('[data-f="men"]').selectOption("2");
+  await nu.locator('[data-f="job"]').selectOption("25-0150");
+  await nu.locator("[data-dtadd]").click(); await p.waitForTimeout(500);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&
     (w.data.dayTasks||[]).some(t=>t.text==="Sleeve the shafts"&&t.men===2&&t.job==="25-0150"))),
     "a task's head count and job did not save");
   // the tally reconciles the day against the grid above it
   chk(/on a task/.test(await p.locator("#laModalBody").innerText()),"the day modal should tally men against the grid");
-  await p.locator("[data-laclose]").click(); await p.waitForTimeout(400);
+  // After adding, both tasks are cards and a fresh blank one waits — adding a third is just typing.
+  chk(await p.locator(".dt-card:not(.new)").count()===2 && await p.locator(".dt-card.new").count()===1,
+    "after adding a task the day should show both cards plus a fresh blank one");
+  // Touching an existing task edits it in place: the screen must NOT turn into an edit form.
+  const first=p.locator(".dt-card:not(.new)").first();
+  await first.locator('[data-f="men"]').selectOption("4"); await p.waitForTimeout(400);
+  chk(await p.locator(".dt-card:not(.new)").count()===2 && await p.locator(".dt-card.new").count()===1,
+    "editing a task must not replace the list with an edit screen");
+  chk(await p.evaluate(()=>{ const ws=(window.__WRITES||[]).filter(w=>w.op==="set"&&w.coll==="laWeeks");
+      const last=ws[ws.length-1]; return !!last && (last.data.dayTasks||[]).some(t=>t.men===4); }),
+    "editing a task's head count in place did not save");
+  await p.locator(".la-x").click(); await p.waitForTimeout(400);
   const mon=await p.locator('.la-days [data-daynote="0"]').innerText();
   chk(/\b2\b/.test(mon) && /Sleeve the shafts/.test(mon),"the day should show how many men are on each piece of work");
 
@@ -178,6 +201,30 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   await p.close();
 }
 
+/* --- 2bb. A sheet older than last week must NOT come back as this week. The page used to roll ANY
+   previous sheet forward by exactly one week, so a foreman who last filled one out months ago
+   opened the page and saw those old numbers sitting there as the current week. --- */
+{
+  const {p,errs}=await boot(STAN);
+  await p.waitForTimeout(600);
+  chk(/Week of/.test(await p.locator("#laWeekLabel").innerText()),"the week label is missing");
+  const made=await p.evaluate(cur=> (window.__WRITES||[]).find(w=>w.op==="set"&&w.coll==="laWeeks"&&w.id===("p-stan__"+cur)),CUR);
+  chk(!!made,"a current-week doc wasn't created for a foreman whose last sheet is six weeks old");
+  if(made){
+    chk(made.data.weekStart===CUR,"the new week must start on this Monday");
+    chk((made.data.tasks||[]).every(t=>(t.days||[]).every(n=>!n)),"six-week-old manpower numbers were carried into this week");
+    chk((made.data.dayTasks||[]).length===0,"six-week-old day tasks were carried into this week");
+    chk(!Object.values(made.data.reqs||{}).some(v=>v),"six-week-old notes were carried into this week");
+    // The jobs themselves stay, so he doesn't have to pick them all over again.
+    chk((made.data.tasks||[]).some(t=>t.job==="25-0150"),"the job should stay on the sheet even when the numbers don't");
+  }
+  const grid=await p.locator("table.la-mp").innerText();
+  chk(!/\b6\b/.test(grid),"the stale sheet's numbers are still showing in the grid");
+  chk(!/Stale detail/.test(await p.locator(".la-days").innerText()),"a stale day task is still showing on the calendar");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
 // --- 2c. Day-detail calendar: job badges from manpower + adding a task with a multi-day span. ---
 {
   const {p,errs}=await boot(JAREN);
@@ -191,8 +238,12 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   // Open Thursday wk1 and add a task that carries for 2 days.
   await p.locator('.la-days [data-daynote="3"]').click(); await p.waitForTimeout(250);
   chk(await p.locator("#laModal.show").count()===1,"day-task modal did not open");
-  chk(await p.locator("#dtText").count()===1 && await p.locator("#dtSpan").count()===1,"task form (text + days) missing");
-  await p.locator("#dtText").fill("Crane pick"); await p.locator("#dtSpan").selectOption("2"); await p.locator("#dtSave").click(); await p.waitForTimeout(300);
+  chk(await p.locator('.dt-card.new [data-f="text"]').count()===1 && await p.locator('.dt-card.new [data-f="span"]').count()===1,
+    "the blank task card (what they're doing + how many days) is missing");
+  const nu2=p.locator(".dt-card.new");
+  await nu2.locator('[data-f="text"]').fill("Crane pick");
+  await nu2.locator('[data-f="span"]').selectOption("2");
+  await nu2.locator("[data-dtadd]").click(); await p.waitForTimeout(300);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&Array.isArray(w.data.dayTasks)
      && w.data.dayTasks.some(t=>t.text==="Crane pick"&&t.start===3&&t.span===2))),"day task did not save to laWeeks.dayTasks");
   chk(/Crane pick/.test(await p.locator('.la-days [data-daynote="4"]').innerText()),"the 2-day task did not carry to the next day");
