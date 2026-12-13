@@ -167,14 +167,15 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.close();
 }
 
-// --- 4. Assigning a journeyman off the bench fixes the ratio and saves. ---
+// --- 4. Sending a journeyman off the bench to the foreman fixes the ratio and saves. ---
 {
   const {p,errs}=await boot(JAREN);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
-  chk(/Crew/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
-  /* Putting someone on the job is typing a name: nothing is listed until a letter is typed, and
-     then only the people who match. */
-  chk(await p.locator("#svAssignIn").count()===1,"no way to type a name to put someone on the job");
+  /* The crew belongs to the foreman who runs the job, not to the job. */
+  chk(/Rolly Banks's crew/i.test(await p.locator("#svMain").innerText()),"the job does not show its foreman's crew");
+  /* Sending someone is typing a name: nothing is listed until a letter is typed, and then only
+     the people who match. */
+  chk(await p.locator("#svAssignIn").count()===1,"no way to type a name to send someone to the foreman");
   chk(await p.locator("#svAssignInPick .pick").count()===0,"nobody should be suggested before a letter is typed");
   await p.locator("#svAssignIn").fill("zzzz"); await p.waitForTimeout(300);
   chk(await p.locator('#svAssignInPick [data-svassign]').count()===0,"a name nobody matches must suggest nobody");
@@ -187,12 +188,14 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/bench/i.test(sTxt),"the suggestion should say where they already are");
   chk(await p.locator("#svAssignNew").count()===0,"no add-new offer when somebody matches");
   await sugg.first().click(); await p.waitForTimeout(350);
-  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&(w.data.jobs||[]).includes("25-0150")));
-  chk(wrote,"assigning from the bench did not save");
+  // A man off the bench belongs to nobody, so he moves with no question asked.
+  chk(await p.locator("#svOk").count()===0,"sending a man off the bench should not need confirming");
+  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&w.data.fm==="Rolly Banks"));
+  chk(wrote,"sending a man off the bench to the foreman did not save");
   // 3 JW + 3 APP is in ratio
   // the ratio is fine again, so it says nothing at all about it
   const body=await p.locator("#svMain").innerText();
-  chk(!/over ratio/i.test(body),`the ratio should go quiet once the job is legal: ${JSON.stringify(body.slice(0,300))}`);
+  chk(!/over ratio/i.test(body),`the ratio should go quiet once the foreman is legal: ${JSON.stringify(body.slice(0,300))}`);
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -407,6 +410,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const before=await p.locator("[data-svcrew]").count();
   await p.locator("#svAddCrew").click(); await p.waitForTimeout(300);
   await p.locator("#mcName").fill("alan  reed");         // the same man, typed loosely
+  await p.locator('#mcCls [data-cls="fm"]').click();     // a foreman is the one who runs jobs
   await p.locator('#mcJobs [data-mcjob="26-0147"]').click();
   await p.locator("#mcSave").click(); await p.waitForTimeout(500);
   const after=await p.locator("[data-svcrew]").count();
@@ -493,6 +497,60 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/asked for 6 \(6 JW\) this week/i.test(board),`the board does not carry the shortfall: ${JSON.stringify(board.slice(0,600))}`);
   const emo=await noEmoji(p);
   chk(emo.length===0,"the manpower board must have no emoji: "+emo.join(" | "));
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- 13b. A man is with one foreman. Sending him to another asks first, then moves him. --- */
+{
+  const {p,errs}=await boot(JAREN,{suJobs:{
+    "25-0150":{jobNumber:"25-0150",jobName:"Riverside Medical",foreman:"Rolly Banks",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+    "26-0147":{jobNumber:"26-0147",jobName:"Adventist Health",foreman:"Hank Mercer",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+  }});
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(400);
+  chk(/Hank Mercer's crew/i.test(await p.locator("#svMain").innerText()),"the job does not show its foreman's crew");
+  await p.locator("#svAssignIn").fill("alan"); await p.waitForTimeout(300);
+  const sugg=p.locator('#svAssignInPick [data-svassign]');
+  chk(await sugg.count()===1,"Alan Reed should come up when his name is typed");
+  chk(/with Rolly Banks/i.test(await sugg.first().innerText()),
+    "the suggestion must say which foreman he is with now");
+  await sugg.first().click(); await p.waitForTimeout(400);
+  // Somebody was counting on him, so nothing moves until it is confirmed.
+  chk(await p.locator("#svOk").count()===1,"taking a man off another foreman was not confirmed first");
+  const asked=await p.locator("#svModalBody").innerText();
+  chk(/Rolly Banks/.test(asked)&&/Hank Mercer/.test(asked),
+    `the question should name both foremen: ${JSON.stringify(asked)}`);
+  chk(await p.evaluate(()=>(window.__WRITES||[]).every(w=>!(w.coll==="suCrew"&&w.id==="c1"))),
+    "the man was moved before the question was answered");
+  await p.locator("#svOk").click(); await p.waitForTimeout(450);
+  const w=await p.evaluate(()=>(window.__WRITES||[]).filter(x=>x.coll==="suCrew"&&x.id==="c1").map(x=>x.data));
+  chk(w.some(d=>d.fm==="Hank Mercer"),`saying yes did not move him: ${JSON.stringify(w)}`);
+  // and he is off the first foreman, not on both: a man is with exactly one.
+  chk(w.every(d=>!(d.jobs||[]).length),"moving a man should not leave him on his old foreman's job");
+  const body=await p.locator("#svMain").innerText();
+  chk(/Alan Reed/.test(body),"he is not shown with his new foreman");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- 13c. Saying no leaves him where he is. --- */
+{
+  const {p,errs}=await boot(JAREN,{suJobs:{
+    "25-0150":{jobNumber:"25-0150",jobName:"Riverside Medical",foreman:"Rolly Banks",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+    "26-0147":{jobNumber:"26-0147",jobName:"Adventist Health",foreman:"Hank Mercer",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+  }});
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(400);
+  await p.locator("#svAssignIn").fill("alan"); await p.waitForTimeout(300);
+  await p.locator('#svAssignInPick [data-svassign]').first().click(); await p.waitForTimeout(400);
+  await p.locator('[data-svclose]').last().click(); await p.waitForTimeout(400);
+  chk(await p.evaluate(()=>(window.__WRITES||[]).every(w=>!(w.coll==="suCrew"&&w.id==="c1"))),
+    "saying no still moved the man");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }

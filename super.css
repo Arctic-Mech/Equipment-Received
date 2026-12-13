@@ -290,6 +290,13 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .sv-warn{background:var(--crit-soft);border:1px solid #5a2a24;border-radius:var(--r);
   padding:11px 13px;font-size:15px;line-height:1.5;color:#ffb8ad}
 
+/* ---------- a yes/no question in the modal ---------- */
+.sv-ask{margin-bottom:16px;font-size:16px;line-height:1.55;color:var(--ink)}
+
+/* ---------- the foreman tapped on the board, picked out on the roster ---------- */
+.sv-t tr.focus td{background:var(--panel-2)}
+.sv-t tr.focus td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+
 /* ---------- a count on a nav tab ---------- */
 .sv-nav button .count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
   margin-left:6px;padding:0 5px;border-radius:9px;background:var(--crit);color:#fff;
