@@ -197,10 +197,70 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.close();
 }
 
+/* --- 4b. The Jobs tab opens grouped by who runs each job, with a flat list a tap away. --- */
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  chk(await p.locator('[data-svgroup="foreman"]').getAttribute("class")==="on","Jobs should open grouped by foreman");
+  const heads=await p.locator(".sv-panel .sv-ph h2").allInnerTexts();
+  chk(heads.includes("Rolly Banks"),`a foreman should head his own block: ${JSON.stringify(heads)}`);
+  chk(heads.some(t=>/Nobody runs these yet/i.test(t)),"jobs with no foreman need a block of their own");
+  // Inside a foreman's block the "Runs it" column is dead weight — his name is the heading.
+  const rolly=p.locator(".sv-panel").filter({hasText:"Rolly Banks"}).first();
+  chk(await rolly.locator('[data-svjob="25-0150"]').count()===1,"Rolly's job is not under his heading");
+  chk(!/Runs it/.test(await rolly.innerText()),"a foreman's own block should not repeat his name in a column");
+  // The jobs are still the way into a job.
+  await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
+  chk(/Crew/i.test(await p.locator("#svMain").innerText()),"a grouped row did not open the job");
+  await p.locator("#svBack").click(); await p.waitForTimeout(350);
+  // The flat list puts the column back and drops the per-foreman headings.
+  await p.locator('[data-svgroup="all"]').click(); await p.waitForTimeout(350);
+  chk(/Runs it/.test(await p.locator("#svMain").innerText()),"the flat list should name who runs each job");
+  chk((await p.locator(".sv-panel .sv-ph h2").allInnerTexts()).every(t=>!/Rolly Banks/.test(t)),
+    "the flat list should not keep the per-foreman headings");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- 4c. A job carries its look-ahead: the weeks gone, this week and the weeks ahead. --- */
+{
+  const mon=(d=>{const x=new Date(d);x.setDate(x.getDate()-((x.getDay()+6)%7));x.setHours(0,0,0,0);return isoD(x);})(new Date());
+  const back=n=>isoD(new Date(new Date(mon+"T00:00:00").getTime()-n*7*86400000));
+  const d=(...pairs)=>{ const a=new Array(21).fill(0); pairs.forEach(([i,v])=>a[i]=v); return a; };
+  const {p,errs}=await boot(JAREN,{laWeeks:{
+    // A sheet from four weeks ago — history, and the only word on the weeks before this one.
+    ["p-rolly__"+back(4)]:{foremanId:"p-rolly",foremanName:"Rolly Banks",weekStart:back(4),
+      tasks:[{id:"h1",job:"25-0150",cls:"jw",days:d([0,2],[8,9])}]},
+    // Rolly's live sheet: 7 this week (5 JW + 2 APP), 4 next week, nothing in week 3.
+    ["p-rolly__"+mon]:{foremanId:"p-rolly",foremanName:"Rolly Banks",weekStart:mon,
+      tasks:[{id:"t1",job:"25-0150",cls:"jw",days:d([2,5],[9,4])},
+             {id:"t2",job:"25-0150",cls:"app",days:d([2,2])}]}}});
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(450);
+  const body=await p.locator("#svMain").innerText();
+  chk(/Look-ahead/i.test(body),"the job does not show its look-ahead");
+  chk(/This week/i.test(body) && /Next week/i.test(body),"the current and coming weeks are not marked");
+  chk(/\b7\b/.test(body),`this week's biggest day (7) is missing: ${JSON.stringify(body.slice(0,700))}`);
+  chk(/5 JW \+ 2 APP/.test(body),"the trade split the foreman asked for is missing");
+  // 5 are on the job in the seed, so a 7-man day is two short.
+  chk(/2 short/i.test(body),"being two men short this week was not flagged");
+  // History is folded away: the past is not what has to be staffed.
+  chk(!/\b9\b/.test(body),"a week already gone should not be showing by default");
+  chk(await p.locator('[data-svfold^="ask-"]').count()===1,"no way to look back at the weeks gone by");
+  await p.locator('[data-svfold^="ask-"]').click(); await p.waitForTimeout(300);
+  chk(/\b9\b/.test(await p.locator("#svMain").innerText()),"the weeks gone by did not open");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
 // --- 5. Job details: foreman, PM, address, start time and notes all save. ---
 {
   const {p,errs}=await boot(JAREN);
   await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(350);
+  // Job details is set once and rarely touched, so it opens folded away.
+  chk(await p.locator('[data-svfield="foreman"]').count()===0,"the job details form should start folded away");
+  await p.locator('[data-svfold="jd-26-0147"]').click(); await p.waitForTimeout(300);
+  chk(await p.locator('[data-svfield="foreman"]').count()===1,"the job details form did not open");
   // The site's members must be tappable in the page itself. A <datalist> is not good enough:
   // iPhones and iPads either hide it or bury it under their own AutoFill bar.
   chk(await p.locator('#jdForemanPick [data-pick]').count()===0,"names are suggested before a letter has been typed");
