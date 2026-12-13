@@ -80,6 +80,14 @@ async function noEmoji(p){
     return out;
   });
 }
+/* The foreman's sheet opens with all three weeks folded shut. Drop one down and walk it forward
+   to the step the test needs (0 = just step 1 showing, 1 = steps 1-2, 2 = all three). */
+async function openWeek(p, wk, upTo){
+  if(await p.locator(`.wk-acc.open [data-lawk="${wk}"]`).count()===0){
+    await p.locator(`[data-lawk="${wk}"]`).click(); await p.waitForTimeout(350); }
+  for(let s=1;s<=(upTo||0);s++){ await p.locator(`[data-lastep="${wk}|${s}"]`).click(); await p.waitForTimeout(350); }
+}
+const finishWeek = async (p,wk) => { await p.locator(`[data-lastep="${wk}|3"]`).click(); await p.waitForTimeout(400); };
 const JAREN ={first:"Jaren",last:"Eells",email:"jareneells@arctic.biz",id:"p-jaren-eells"};
 const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
 const STAN  ={first:"Stan",last:"Pike",email:"stan@arctic.biz",id:"p-stan"};
@@ -104,19 +112,30 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const {p,errs}=await boot(JAREN);
   const nav0=(await p.locator("#laNav button").first().innerText()).trim();
   chk(nav0==="My Look-Ahead",`foreman's first tab should be "My Look-Ahead", got ${JSON.stringify(nav0)}`);
+
+  /* The page opens on three shut weeks and nothing else — the foreman picks one to work on. */
+  chk(await p.locator("[data-lawk]").count()===3,"the sheet should open on three weeks to choose from");
+  chk(await p.locator("table.la-mp").count()===0,"nothing should be dropped down before a week is picked");
+  chk(await p.locator(".la-days").count()===0,"the day list should stay shut until a week is picked");
+  chk(await p.locator("[data-req]").count()===0,"the requirement boxes should stay shut until a week is picked");
+  chk(await p.locator("#laMarkDone").isDisabled(),"the look-ahead must not be finishable with no week done");
+
+  // Drop week 1 down: step 1 only, with just that week's seven days.
+  await openWeek(p,0,0);
   chk(await p.locator("table.la-mp").count()===1,"the spreadsheet grid is missing");
+  chk(await p.locator(".la-days").count()===0,"step 2 must stay shut until Continue is tapped on step 1");
+  chk(await p.locator('[data-mp^="25-0150|jw|"]').count()===7,"one week's grid should show seven days, not all 21");
+  chk(await p.locator('[data-lastep="0|1"]').count()===1,"step 1 needs a Continue button");
+  chk(await p.locator('[data-lastep="0|2"]').count()===0,"step 2's Continue must not be reachable yet");
   // Nothing in the grid is typed any more: the job number is a label, and each job has exactly
   // two rows of number boxes, journeymen and apprentices.
   chk(await p.locator("[data-rowjob], [data-rowname], [data-rowtext]").count()===0,"the grid must not contain any typed fields");
   chk(/25-0150/.test(await p.locator("table.la-mp").innerText()),"seeded job number not shown in the grid");
   const gtxt=await p.locator("table.la-mp").innerText();
   chk(/Journeymen/i.test(gtxt) && /Apprentices/i.test(gtxt),"the grid should have a journeyman row and an apprentice row");
-  chk(await p.locator('[data-mp^="25-0150|jw|"]').count()===21,"journeyman row should have 21 day boxes (3 weeks x 7)");
-  chk(await p.locator('[data-mp^="25-0150|app|"]').count()===21,"apprentice row should have 21 day boxes");
+  chk(await p.locator('[data-mp^="25-0150|app|"]').count()===7,"apprentice row should have this week's seven day boxes");
   // the two seeded rows were both for one job, so they fold into that job's single pair of rows
   chk(await p.locator("tr.jstart").count()===1,"one seeded job should give exactly one block of rows");
-  // the six boxes exist, but folded away so the page opens short (opened further down)
-  chk(await p.locator('[data-lacollap="reqs"]').count()===1,"no way to reach the requirement boxes");
 
   // edit a day cell
   const cell=p.locator('[data-mp="25-0150|app|0"]'); await cell.fill("5"); await cell.press("Tab"); await p.waitForTimeout(300);
@@ -129,7 +148,7 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   chk(await p.locator('[data-lapickjob="25-0150"]').count()===0,"a job already on the sheet should not be offered again");
   await p.locator('[data-lapickjob="26-0147"]').click(); await p.waitForTimeout(400);
   chk(await p.locator("tr.jstart").count()===2,"picking a job did not add it to the grid");
-  chk(await p.locator('[data-mp^="26-0147|jw|"]').count()===21 && await p.locator('[data-mp^="26-0147|app|"]').count()===21,
+  chk(await p.locator('[data-mp^="26-0147|jw|"]').count()===7 && await p.locator('[data-mp^="26-0147|app|"]').count()===7,
     "a picked job should come with both a journeyman and an apprentice row");
   chk(/Adventist Health/.test(await p.locator("table.la-mp").innerText()),"the picked job's project name is missing");
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laJobs"&&w.id==="26-0147")),"picking a job did not save it");
@@ -143,10 +162,20 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   await pmInput.fill("Dana Fox"); await pmInput.press("Tab"); await p.waitForTimeout(300);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laJobs"&&w.id==="25-0150"&&(w.data.pms||[]).includes("Dana Fox"))),"entering a PM did not save");
 
-  // the six requirement boxes are folded away too
-  chk(await p.locator("[data-req]").count()===0,"the requirement boxes should start folded away");
-  await p.locator('[data-lacollap="reqs"]').click(); await p.waitForTimeout(300);
-  chk(await p.locator(".la-reqs textarea").count()===6,"the six requirement boxes are missing once opened");
+  // Continue opens step 2 and leaves step 1 up, still editable.
+  await p.locator('[data-lastep="0|1"]').click(); await p.waitForTimeout(400);
+  chk(await p.locator("table.la-mp").count()===1,"step 1 should stay up once step 2 opens");
+  chk(await p.locator(".la-days").count()===1,"Continue did not open step 2");
+  chk(await p.locator(".la-days .drow").count()===7,"step 2 should list only the week being filled in");
+  chk(await p.locator("[data-req]").count()===0,"step 3 must stay shut until Continue is tapped on step 2");
+
+  // Continue again opens step 3 — the six boxes, asked for this week.
+  await p.locator('[data-lastep="0|2"]').click(); await p.waitForTimeout(400);
+  chk(await p.locator(".la-reqs textarea").count()===6,"the six requirement boxes are missing from step 3");
+  chk(await p.locator('[data-reqwk="0"]').count()===6,"step 3's boxes should be the ones for week 1");
+  const rq=p.locator('[data-req="labor"]'); await rq.fill("Two more sheet metal"); await rq.press("Tab"); await p.waitForTimeout(350);
+  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&
+    ((w.data.weekReqs||[])[0]||{}).labor==="Two more sheet metal")),"a week's requirement box did not save against that week");
 
   const emo=await noEmoji(p);
   chk(emo.length===0,"the foreman's page must have no emoji: "+emo.join(" | "));
@@ -181,7 +210,21 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const mon=await p.locator('.la-days [data-daynote="0"]').innerText();
   chk(/\b2\b/.test(mon) && /Sleeve the shafts/.test(mon),"the day should show how many men are on each piece of work");
 
-  // mark the week done
+  /* Finishing week 1 folds it away and drops week 2 down by itself. The whole look-ahead stays
+     unfinishable until all three weeks have been walked through. */
+  await finishWeek(p,0);
+  chk(/Done/.test(await p.locator('[data-lawk="0"]').innerText()),"week 1 should read as done once it is finished");
+  chk(await p.locator('.wk-acc.open [data-lawk="1"]').count()===1,"finishing week 1 should drop week 2 down");
+  chk(await p.locator('[data-lastep="0|1"]').count()===0,"week 1 should have folded itself away");
+  chk(await p.locator("#laMarkDone").isDisabled(),"the look-ahead must not be finishable with weeks 2 and 3 undone");
+  await openWeek(p,1,2); await finishWeek(p,1);
+  chk(await p.locator("#laMarkDone").isDisabled(),"the look-ahead must not be finishable with week 3 undone");
+  await openWeek(p,2,2); await finishWeek(p,2);
+  chk(!(await p.locator("#laMarkDone").isDisabled()),"with all three weeks done the look-ahead should be finishable");
+  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&
+    JSON.stringify(w.data.steps)==="[3,3,3]")),"the three weeks' progress did not save");
+
+  // mark the whole look-ahead done
   await p.locator("#laMarkDone").click(); await p.waitForTimeout(250);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&w.data.dateCompleted)),"Mark done did not save");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
@@ -192,6 +235,7 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
 {
   const {p,errs}=await boot(ROLLY);
   await p.waitForTimeout(500);   // ensureCurrentWeek creates + rolls forward on open
+  await openWeek(p,0,1);
   chk(await p.locator("table.la-mp").count()===1,"foreman grid didn't render");
   chk(/25-0150/.test(await p.locator("table.la-mp").innerText()),"last week's job did not carry forward");
   // The day-detail task from week 2 last week should land in week 1 (Monday) now.
@@ -218,6 +262,7 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
     // The jobs themselves stay, so he doesn't have to pick them all over again.
     chk((made.data.tasks||[]).some(t=>t.job==="25-0150"),"the job should stay on the sheet even when the numbers don't");
   }
+  await openWeek(p,0,1);
   const grid=await p.locator("table.la-mp").innerText();
   chk(!/\b6\b/.test(grid),"the stale sheet's numbers are still showing in the grid");
   chk(!/Stale detail/.test(await p.locator(".la-days").innerText()),"a stale day task is still showing on the calendar");
@@ -228,8 +273,9 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
 // --- 2c. Day-detail calendar: job badges from manpower + adding a task with a multi-day span. ---
 {
   const {p,errs}=await boot(JAREN);
-  chk(await p.locator(".la-days").count()===1,"the 3-week day-detail calendar is missing");
-  chk(await p.locator(".la-days .drow").count()===21,"the day list should have 21 days (3 weeks x 7)");
+  await openWeek(p,0,1);
+  chk(await p.locator(".la-days").count()===1,"the day-detail list is missing");
+  chk(await p.locator(".la-days .drow").count()===7,"the day list should show the week being filled in");
   // Monday wk1 has crew on job 25-0150, so its badge should show inside that day box.
   chk(/25-0150/.test(await p.locator('.la-days [data-daynote="0"]').innerText()),"job-number badge missing on a day with crew");
   // The seeded 3-day task shows on Mon/Tue/Wed of week 1.
