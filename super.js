@@ -297,6 +297,41 @@ function wirePicker(inputId){
   };
   inp.oninput=draw; draw();
 }
+/* Putting someone on a job: type the name, and anyone on the roster who matches comes up as a
+   button. Nothing is listed until a letter is typed, so the panel stays short however big the
+   roster gets. A name nobody matches offers to add that person to the roster and this job. */
+function wireAssignPicker(num, avail, onJob){
+  const inp=$("svAssignIn"), box=$("svAssignInPick"); if(!inp||!box) return;
+  const sub=p=>{ const other=jobsOf(p);
+    return CLS[clsOf(p)].lbl + (other.length?` · on ${other.join(", ")}`:" · bench"); };
+  const draw=()=>{
+    const v=inp.value.trim(), q=v.toLowerCase();
+    if(!q){ box.innerHTML=""; return; }
+    const all=avail.filter(p=>String(p.name||"").toLowerCase().includes(q));
+    const hits=all.slice(0,PICK_MAX);
+    // Someone already on this job isn't in `avail`, so say so rather than offer to add them twice.
+    const here=(onJob||[]).filter(p=>String(p.name||"").toLowerCase().includes(q));
+    box.innerHTML = hits.map(p=>`<button type="button" class="pick" data-svassign="${esc(p.id)}">${esc(p.name)}`
+        +`<span class="pick-sub">${esc(sub(p))}</span></button>`).join("")
+      + (hits.length
+          ? (all.length>hits.length?`<span class="pick-none">+${all.length-hits.length} more — keep typing to narrow it down.</span>`:"")
+          : here.length
+            ? `<span class="pick-none">${esc(here.map(p=>p.name).join(", "))} ${here.length===1?"is":"are"} already on this job.</span>`
+            : `<button type="button" class="pick add" id="svAssignNew">Add "${esc(v)}" to the roster and this job</button>`);
+    /* Don't let the field lose focus before the tap lands: blurring redraws the page. */
+    box.querySelectorAll("[data-svassign]").forEach(b=>{ b.onmousedown=e=>e.preventDefault();
+      b.onclick=()=>{ const p=avail.find(x=>x.id===b.dataset.svassign); if(!p) return;
+        // Empty the box and let go of it: the page can't redraw while a field here has focus.
+        inp.value=""; box.innerHTML=""; inp.blur();
+        const rec={...p, jobs:[...new Set([...jobsOf(p),num])]}; delete rec.job;
+        saveCrew(rec).then(()=>syncForeman(rec)).then(render);
+        toast(isFm(rec)?`${p.name} is now foreman on ${num}`:`${p.name} → ${num}`); }; });
+    const add=$("svAssignNew");
+    if(add){ add.onmousedown=e=>e.preventDefault();
+      add.onclick=()=>{ inp.value=""; box.innerHTML=""; inp.blur(); crewModal(null,num,v); }; }
+  };
+  inp.oninput=draw;
+}
 function jobDatalist(){ const nums=[...new Set([...Object.keys(JOBDIR),...SU_JOBS.map(j=>j.id)])].sort();
   return `<datalist id="svJobNums">${nums.map(n=>`<option value="${esc(n)}">${esc(jobNameFor(n))}</option>`).join("")}</datalist>`; }
 
@@ -518,10 +553,9 @@ function renderJobDetail(num){
   h+=`</tbody></table></div>
     <div class="sv-pb" style="border-top:1px solid var(--line-soft)">
       ${avail.length?`<div class="fld"><label>Put someone on this job</label>
-        <select class="sel" id="svAssignPick"><option value="">Choose someone…</option>
-        ${avail.map(p=>{ const other=jobsOf(p);
-          return `<option value="${esc(p.id)}">${esc(p.name)} — ${CLS[clsOf(p)].lbl}${other.length?` (already on ${esc(other.join(", "))})`:" (bench)"}</option>`;
-        }).join("")}</select></div>`
+        <input class="in" id="svAssignIn" placeholder="Start typing a name" autocomplete="off"
+          autocapitalize="words" autocorrect="off" spellcheck="false">
+        <div class="pickrow" id="svAssignInPick"></div></div>`
       :`<div style="font-size:12.5px;color:var(--ink-faint);margin-bottom:10px">Everyone on the roster is already on this job.</div>`}
       <div class="acts"><button class="btn ghost sm" id="svNewCrewHere">+ Add someone new</button></div>
     </div></div>`;
@@ -562,11 +596,7 @@ function renderJobDetail(num){
   $("svMain").innerHTML=h;
   if($("svBack")) $("svBack").onclick=()=>{ viewJob=null; render(); };
   wirePicker("jdForeman"); wirePicker("jdPm");
-  const pick=$("svAssignPick");
-  if(pick) pick.onchange=()=>{ const p=SU_CREW.find(x=>x.id===pick.value); if(!p) return;
-    const rec={...p, jobs:[...new Set([...jobsOf(p),num])]}; delete rec.job;
-    saveCrew(rec).then(()=>syncForeman(rec)).then(render);
-    toast(isFm(rec)?`${p.name} is now foreman on ${num}`:`${p.name} → ${num}`); };
+  wireAssignPicker(num, avail, crew);
   if($("svNewCrewHere")) $("svNewCrewHere").onclick=()=>crewModal(null,num);
 }
 
@@ -714,7 +744,7 @@ function jobModal(){
 }
 
 /* add / edit a crew member */
-function crewModal(id, presetJob){
+function crewModal(id, presetJob, presetName){
   const p = id ? SU_CREW.find(x=>x.id===id) : null;
   /* One person is one row on the roster, so jobs are a set of toggles rather than one choice:
      a foreman can run several jobs without being added to the list twice. */
@@ -723,7 +753,7 @@ function crewModal(id, presetJob){
   const cls0 = clsOf(p);
   openModal(p?"Edit crew member":"Add crew member", `
     <div class="fld"><label>Name</label>
-      ${pickerHTML("mcName", p?p.name:"", "Start typing a name")}</div>
+      ${pickerHTML("mcName", p?p.name:(presetName||""), "Start typing a name")}</div>
     <div class="fld"><label>Classification</label>
       <div class="seg three" id="mcCls">${Object.keys(CLS).map(k=>
         `<button data-cls="${k}" class="${cls0===k?"on":""}">${CLS[k].lbl}</button>`).join("")}</div></div>
