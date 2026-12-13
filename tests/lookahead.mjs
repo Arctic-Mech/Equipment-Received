@@ -142,6 +142,22 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const emo=await noEmoji(p);
   chk(emo.length===0,"the foreman's page must have no emoji: "+emo.join(" | "));
 
+  // --- a day with several pieces of work at once: 10 men split 5 / 3 / 2 ---
+  await p.locator('[data-daynote="0"]').click(); await p.waitForTimeout(400);
+  chk(await p.locator("[data-dtmen]").count()>0,"there should be tap buttons for how many men are on a task");
+  await p.locator("#dtText").fill("Sleeve the shafts");
+  await p.locator('[data-dtmen="2"]').click();
+  await p.locator('[data-dtjob="25-0150"]').click();
+  await p.locator("#dtSave").click(); await p.waitForTimeout(500);
+  chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&
+    (w.data.dayTasks||[]).some(t=>t.text==="Sleeve the shafts"&&t.men===2&&t.job==="25-0150"))),
+    "a task's head count and job did not save");
+  // the tally reconciles the day against the grid above it
+  chk(/on a task/.test(await p.locator("#laModalBody").innerText()),"the day modal should tally men against the grid");
+  await p.locator("[data-laclose]").click(); await p.waitForTimeout(400);
+  const mon=await p.locator('.la-days [data-daynote="0"]').innerText();
+  chk(/\b2\b/.test(mon) && /Sleeve the shafts/.test(mon),"the day should show how many men are on each piece of work");
+
   // mark the week done
   await p.locator("#laMarkDone").click(); await p.waitForTimeout(250);
   chk(await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="laWeeks"&&w.data.dateCompleted)),"Mark done did not save");

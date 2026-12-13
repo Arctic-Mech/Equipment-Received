@@ -342,3 +342,27 @@ input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
   .la-mp td.day input{font-size:19px}
   .la-mp .tc-job{font-size:14px} .la-mp .tc-name{font-size:12.5px} .la-mp .tc-cls{font-size:12.5px}
 }
+
+/* ---- a day broken down: how many men on each piece of work ---- */
+.la-days .ctask{display:flex;align-items:baseline;gap:8px}
+.la-days .ctask .tmen{flex:0 0 auto;min-width:26px;text-align:center;font-family:'JetBrains Mono',monospace;
+  font-size:15px;font-weight:700;color:#fff;background:var(--amber);border-radius:5px;padding:1px 5px}
+.la-days .ctask .tjob{flex:0 0 auto;font-family:'JetBrains Mono',monospace;font-size:12.5px;font-weight:700;color:var(--blue)}
+.la-days .ctask .ttext{flex:1;min-width:0}
+.la-days .dr-spare{font-size:13.5px;color:var(--steel);padding:1px 2px}
+.la-days .dr-spare.over{color:var(--red);font-weight:600}
+/* picking a head count for a task: taps first, keyboard only if the number isn't offered */
+.dt-tally{font-size:14px;color:var(--steel);background:var(--surface);border:1px solid var(--line);
+  border-radius:8px;padding:8px 11px;margin-bottom:12px}
+.dt-tally.over{color:var(--red);border-color:var(--red)}
+.dt-menrow{display:flex;flex-wrap:wrap;gap:7px;align-items:stretch}
+.dt-men{min-width:46px;min-height:46px;border:1px solid var(--line);border-radius:8px;background:var(--surface);
+  font-size:18px;font-weight:700;color:var(--ink)}
+.dt-men.on{background:var(--blue);border-color:var(--blue);color:#fff}
+/* the keyboard is the way in for a number the buttons do not offer, so it reads as a field */
+.dt-meninput{width:72px;flex:0 0 auto;text-align:center;font-size:18px;font-weight:700;
+  border-style:dashed;border-color:var(--steel-light)}
+.dt-jobs{display:flex;flex-wrap:wrap;gap:7px}
+.dt-job{min-height:46px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:var(--surface);
+  font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--blue)}
+.dt-job.on{background:var(--blue);border-color:var(--blue);color:#fff}
