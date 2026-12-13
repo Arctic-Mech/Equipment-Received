@@ -159,7 +159,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/Over ratio/i.test(body),"board is missing the over-ratio warning");
   chk(/25-0150/.test(body),"board is missing the job");
   chk(/over/i.test(body),`board did not flag the over-ratio job: ${JSON.stringify(body.slice(0,400))}`);
-  chk(/CRITICAL/.test(body),"today's critical day is not on the board");
+  chk(/critical day/i.test(body),"today's critical day is not on the board");
   chk(/Shutdown/.test(body),"the critical day's note is missing");
   // crew split 2 JW / 3 APP
   chk(/\b2\b/.test(body) && /\b3\b/.test(body),"the crew split is missing");
@@ -370,6 +370,28 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.locator('[data-svlead="Finn Doyle"]').click(); await p.waitForTimeout(400);
   const after=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="25-0150").map(w=>w.data));
   chk(after.some(d=>d.foreman==="Finn Doyle"),"naming the other foreman as the one running the job did not save");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 12b. A job that only exists on a foreman's look-ahead joins the job list by itself. ---
+{
+  const mon=(d=>{const x=new Date(d);x.setDate(x.getDate()-((x.getDay()+6)%7));x.setHours(0,0,0,0);return isoD(x);})(new Date());
+  const days=new Array(21).fill(0); days[0]=3; days[1]=3;
+  const {p,errs}=await boot(JAREN,{laWeeks:{
+    ["p-rolly__"+mon]:{foremanId:"p-rolly",foremanName:"Rolly Banks",weekStart:mon,
+      // 27-0310 is on nobody's job list — the foreman is the first to mention it
+      tasks:[{id:"t1",job:"27-0310",cls:"jw",days}]}}});
+  await p.waitForTimeout(500);
+  const wrote=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="27-0310").map(w=>w.data));
+  chk(wrote.length>=1,"a job from a look-ahead was not added to the job list");
+  chk(wrote.length===1,`the job should be added once, not on every snapshot (${wrote.length} writes)`);
+  chk(wrote[0] && wrote[0].status==="active","an adopted job should land as active");
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  chk(/27-0310/.test(await p.locator("#svMain").innerText()),"the adopted job is missing from the Jobs tab");
+  // a job already on the board is left exactly as it is
+  const touched=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="25-0150").length);
+  chk(touched===0,"adopting must not rewrite a job that is already on the board");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }

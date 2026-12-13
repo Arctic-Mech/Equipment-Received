@@ -1,22 +1,24 @@
 /* ============================================================================
-   Superintendent console — standalone dark operations UI.
+   Superintendent console — standalone styles.
 
-   Deliberately its own design system: nothing here touches styles.css or
-   lookahead.css, and nothing there touches this. Dark by design (an ops board,
-   not a document), dense, monospaced numbers, no emoji in the chrome.
+   Its own token set: nothing here touches styles.css or lookahead.css, and
+   nothing there touches this. It reads like a page, not a control room — paper
+   coloured, sentence case, one weight of type, and colour kept back for the
+   things that are actually wrong. Monospace is for job numbers and figures you
+   compare down a column, nowhere else.
 ============================================================================ */
 :root{
-  --bg:#0a0c0f; --bg-2:#0e1116;
-  --panel:#12161c; --panel-2:#171d24; --panel-3:#1c232b;
-  --line:#242c36; --line-soft:#1a2029;
-  --ink:#f2f6fa; --ink-dim:#b4c0cd; --ink-faint:#8b98a7;
-  --accent:#4c8dff; --accent-soft:#132038;
-  --ok:#2ecc8f; --ok-soft:#0e2a20;
-  --warn:#f0a93b; --warn-soft:#2c2112;
-  --crit:#ff5f49; --crit-soft:#2e1511;
-  --violet:#a98bff; --violet-soft:#1e1836;
+  --bg:#f6f8fa; --bg-2:#fff;
+  --panel:#fff; --panel-2:#f6f8fa; --panel-3:#eef1f5;
+  --line:#e3e7ec; --line-soft:#eef1f4;
+  --ink:#141922; --ink-dim:#5b6675; --ink-faint:#8a94a1;
+  --accent:#2563eb; --accent-soft:#eaf2fe;
+  --ok:#1a7f46; --ok-soft:#e8f5ee;
+  --warn:#9a6212; --warn-soft:#fdf3e2;
+  --crit:#c0341a; --crit-soft:#fdecea;
+  --violet:#6d4bd6; --violet-soft:#f0ecfd;
   --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
-  --cond:'Barlow Condensed','Inter',sans-serif;
+  --cond:'Inter',-apple-system,system-ui,sans-serif;
   --r:12px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -30,12 +32,12 @@ h1,h2,h3{margin:0}
 /* ---------- the 404 shown to anyone who isn't the superintendent ---------- */
 .sv-gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
 .sv-404{text-align:center;color:var(--ink-faint)}
-.sv-404 h1{font-family:var(--cond);font-size:64px;font-weight:600;letter-spacing:.04em;color:var(--line)}
+.sv-404 h1{font-size:64px;font-weight:600;color:var(--line)}
 .sv-404 p{font-size:15.5px;margin:6px 0 0}
 
 /* ---------- app shell ---------- */
 .sv-app{min-height:100vh;display:flex;flex-direction:column}
-.sv-top{position:sticky;top:0;z-index:40;background:rgba(10,12,15,.88);backdrop-filter:blur(14px);
+.sv-top{position:sticky;top:0;z-index:40;background:var(--panel);
   border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 12px) 18px 0}
 .sv-top-row{display:flex;align-items:center;gap:14px;max-width:1500px;margin:0 auto}
 /* on a phone the name and the date fought for the same strip; the name gives way */
@@ -44,14 +46,13 @@ h1,h2,h3{margin:0}
   padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .sv-home:hover{color:var(--ink);background:var(--panel-2)}
 .sv-brand{display:flex;align-items:baseline;gap:9px;flex:1;min-width:0}
-.sv-brand b{font-family:var(--cond);font-weight:700;font-size:20px;letter-spacing:.07em;text-transform:uppercase}
-.sv-brand span{font-size:13.5px;color:var(--ink-dim);font-family:var(--mono);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sv-today{font-family:var(--mono);font-size:13.5px;color:var(--ink-dim);text-align:right;line-height:1.3;flex:none}
+.sv-brand b{font-weight:700;font-size:19px;letter-spacing:.01em}
+.sv-brand span{font-size:13.5px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-today{font-size:13.5px;color:var(--ink-dim);text-align:right;line-height:1.3;flex:none}
 .sv-today b{display:block;color:var(--ink);font-size:15px;font-weight:700}
 .sv-nav{display:flex;flex-wrap:wrap;gap:2px;max-width:1500px;margin:10px auto 0}
 .sv-nav::-webkit-scrollbar{display:none}
-.sv-nav button{white-space:nowrap;padding:10px 15px;font-size:14.5px;font-weight:650;color:var(--ink-faint);
-  letter-spacing:.06em;text-transform:uppercase;font-family:var(--cond);font-size:15.5px;
+.sv-nav button{white-space:nowrap;padding:10px 14px;font-size:16px;font-weight:650;color:var(--ink-dim);
   border-bottom:2px solid transparent}
 .sv-nav button:hover{color:var(--ink-dim)}
 .sv-nav button.on{color:var(--ink);border-bottom-color:var(--accent)}
@@ -61,10 +62,10 @@ h1,h2,h3{margin:0}
 .sv-panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin-bottom:16px;overflow:hidden}
 /* wraps rather than squeezing: on a phone the heading and its count sit on two lines instead of
    the count being pushed off the edge */
-.sv-ph{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:13px 16px;
-  border-bottom:1px solid var(--line-soft);background:linear-gradient(180deg,var(--panel-2),var(--panel))}
-.sv-ph h2{font-family:var(--cond);font-weight:700;font-size:21px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink)}
-.sv-ph .sub{font-size:13.5px;color:var(--ink-faint);font-family:var(--mono)}
+.sv-ph{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:14px 16px;
+  border-bottom:1px solid var(--line-soft)}
+.sv-ph h2{font-weight:700;font-size:19px;letter-spacing:.01em;color:var(--ink)}
+.sv-ph .sub{font-size:14px;color:var(--ink-faint)}
 .sv-pb{padding:14px 16px}
 .sv-pb.flush{padding:0}
 
@@ -74,13 +75,13 @@ h1,h2,h3{margin:0}
 /* auto-fit so a 5- or 6-tile strip fills one row instead of leaving one stranded underneath */
 @media(min-width:1040px){ .sv-stats{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))} }
 .sv-stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;position:relative;overflow:hidden}
-.sv-stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--line)}
-.sv-stat.ok::before{background:var(--ok)} .sv-stat.warn::before{background:var(--warn)}
-.sv-stat.crit::before{background:var(--crit)} .sv-stat.acc::before{background:var(--accent)}
+/* no stripe on a tile that is merely reporting a number; only the ones that want attention */
+.sv-stat.warn::before,.sv-stat.crit::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px}
+.sv-stat.warn::before{background:var(--warn)} .sv-stat.crit::before{background:var(--crit)}
 .sv-stat .k{font-size:14px;font-weight:650;letter-spacing:.01em;color:var(--ink-dim)}
-.sv-stat .v{font-family:var(--cond);font-size:30px;font-weight:700;line-height:1.05;margin-top:3px;letter-spacing:.01em}
-.sv-stat .m{font-size:13.5px;color:var(--ink-dim);font-family:var(--mono);margin-top:1px}
-.sv-stat.crit .v{color:var(--crit)} .sv-stat.warn .v{color:var(--warn)} .sv-stat.ok .v{color:var(--ok)}
+.sv-stat .v{font-size:29px;font-weight:700;line-height:1.1;margin-top:3px}
+.sv-stat .m{font-size:13.5px;color:var(--ink-dim);margin-top:1px}
+.sv-stat.crit .v{color:var(--crit)} .sv-stat.warn .v{color:var(--warn)}
 
 /* ---------- tables ---------- */
 .sv-tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -98,18 +99,18 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .sv-empty{padding:34px 16px;text-align:center;color:var(--ink-faint);font-size:15px}
 
 /* ---------- chips ---------- */
-.chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:13px;
-  font-weight:700;letter-spacing:.05em;text-transform:uppercase;border:1px solid transparent;white-space:nowrap}
-.chip.ok{background:var(--ok-soft);color:var(--ok);border-color:#1d4a38}
-.chip.warn{background:var(--warn-soft);color:var(--warn);border-color:#4a3a18}
-.chip.crit{background:var(--crit-soft);color:var(--crit);border-color:#55251d}
-.chip.acc{background:var(--accent-soft);color:var(--accent);border-color:#1f3760}
-.chip.vio{background:var(--violet-soft);color:var(--violet);border-color:#332a5c}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:13.5px;
+  font-weight:650;border:1px solid transparent;white-space:nowrap}
+.chip.ok{background:var(--ok-soft);color:var(--ok);border-color:#cfe6d9}
+.chip.warn{background:var(--warn-soft);color:var(--warn);border-color:#ecdcbd}
+.chip.crit{background:var(--crit-soft);color:var(--crit);border-color:#f3cdc6}
+.chip.acc{background:var(--accent-soft);color:var(--accent);border-color:#cfe0fb}
+.chip.vio{background:var(--violet-soft);color:var(--violet);border-color:#ddd3f7}
 .chip.dim{background:var(--panel-3);color:var(--ink-dim);border-color:var(--line)}
 .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 
 /* crew split: journeymen / apprentices */
-.split{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:14.5px;font-weight:700}
+.split{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:14.5px;font-weight:700;color:var(--ink-dim)}
 .split i{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--ink-faint);margin-left:2px}
 .split .sep{color:var(--line);font-weight:400}
 
@@ -119,7 +120,7 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .ratio-bar i{display:block;height:100%}
 .ratio-bar i.fill{background:var(--ok)}
 .ratio-bar i.over{background:var(--crit)}
-.ratio-lbl{font-size:13px;font-family:var(--mono);color:var(--ink-faint);margin-top:4px;white-space:nowrap}
+.ratio-lbl{font-size:13.5px;color:var(--ink-faint);margin-top:4px;white-space:nowrap}
 .ratio.bad .ratio-lbl{color:var(--crit)}
 .ratio.tight .ratio-bar i.fill{background:var(--warn)}
 
@@ -162,17 +163,16 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 
 /* ---------- schedule calendar ---------- */
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
-.cal .dow{text-align:center;font-family:var(--cond);font-weight:700;font-size:14px;letter-spacing:.09em;
-  text-transform:uppercase;color:var(--ink-faint);padding:2px 0 4px}
-.cal .wk{grid-column:1/-1;font-family:var(--cond);font-weight:700;font-size:13.5px;letter-spacing:.09em;
-  text-transform:uppercase;color:var(--ink-faint);padding:10px 2px 3px;border-top:1px solid var(--line-soft);margin-top:4px}
+.cal .dow{text-align:center;font-weight:700;font-size:14px;color:var(--ink-faint);padding:2px 0 4px}
+.cal .wk{grid-column:1/-1;font-weight:700;font-size:14px;color:var(--ink-faint);
+  padding:10px 2px 3px;border-top:1px solid var(--line-soft);margin-top:4px}
 .cal .wk:first-of-type{border-top:none;margin-top:0;padding-top:2px}
 .cal .day{display:flex;flex-direction:column;gap:4px;text-align:left;min-height:104px;border:1px solid var(--line);
   border-radius:10px;background:var(--panel);padding:7px 7px 6px;width:100%;overflow:hidden}
 .cal .day:hover{background:var(--panel-2);border-color:#2e3845}
 .cal .day.today{border-color:var(--accent);box-shadow:inset 0 0 0 1px rgba(76,141,255,.35)}
 .cal .day.has-crit{border-color:#55251d;background:linear-gradient(180deg,rgba(255,95,73,.07),transparent)}
-.cal .day .dnum{font-family:var(--cond);font-weight:700;font-size:17px;line-height:1;color:var(--ink)}
+.cal .day .dnum{font-weight:700;font-size:16px;line-height:1;color:var(--ink)}
 .cal .day .dnum i{font-style:normal;font-size:12.5px;font-weight:600;color:var(--ink-faint);margin-left:4px;font-family:var(--mono)}
 .cal .mk{font-size:12.5px;font-weight:650;padding:2px 5px;border-radius:5px;line-height:1.25;
   overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
@@ -212,7 +212,7 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 @media(min-width:620px){ .sv-modal-back{align-items:center} .sv-modal{border-radius:16px} }
 .sv-grip{width:38px;height:4px;border-radius:2px;background:var(--line);margin:7px auto 6px}
 .sv-mh{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 14px}
-.sv-mh h3{font-family:var(--cond);font-weight:700;font-size:18px;letter-spacing:.06em;text-transform:uppercase}
+.sv-mh h3{font-weight:700;font-size:18px;letter-spacing:.01em}
 .sv-x{width:32px;height:32px;border-radius:50%;background:var(--panel-2);color:var(--ink-dim);font-size:15.5px;flex:none}
 .sv-x:hover{background:var(--panel-3);color:var(--ink)}
 
