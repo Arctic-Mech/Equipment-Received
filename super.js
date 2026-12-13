@@ -328,7 +328,7 @@ function shortfalls(){
 /* ========================================================================== *
    RENDER
  * ========================================================================== */
-const TABS=[["board","Board"],["asked","Asked for"],["jobs","Jobs"],["crew","Crew"],["schedule","Schedule"]];
+const TABS=[["board","Today"],["asked","Asked for"],["jobs","Jobs"],["crew","My people"],["schedule","Calendar"]];
 function renderNav(){
   const n=shortfalls().length;
   $("svNav").innerHTML=TABS.map(([k,l])=>`<button data-svtab="${k}" class="${TAB===k?"on":""}">${l}${
@@ -365,11 +365,11 @@ function renderBoard(){
   const todays=marksOnDay(TODAY).sort((a,b)=>(a.kind==="critical"?-1:1)-(b.kind==="critical"?-1:1));
 
   let h=`<div class="sv-stats">
-    <div class="sv-stat acc"><div class="k">Jobs going</div><div class="v">${jobs.filter(j=>j.status!=="upcoming").length}</div><div class="m">${jobs.filter(j=>j.status==="upcoming").length} coming up</div></div>
-    <div class="sv-stat ok"><div class="k">On jobs</div><div class="v">${dep.jl+dep.app}</div><div class="m">${dep.fm} FM · ${dep.jw} JW · ${dep.app} APP</div></div>
+    <div class="sv-stat acc"><div class="k">Jobs running</div><div class="v">${jobs.filter(j=>j.status!=="upcoming").length}</div><div class="m">${jobs.filter(j=>j.status==="upcoming").length} coming up</div></div>
+    <div class="sv-stat ok"><div class="k">Out working</div><div class="v">${dep.jl+dep.app}</div><div class="m">${dep.fm} FM · ${dep.jw} JW · ${dep.app} APP</div></div>
     <div class="sv-stat ${unassigned().length?"warn":""}"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">no job yet</div></div>
-    ${crit.length?`<div class="sv-stat crit"><div class="k">Big days</div><div class="v">${crit.length}</div><div class="m">next 2 weeks</div></div>`:""}
-    ${over.length?`<div class="sv-stat crit"><div class="k">Over ratio</div><div class="v">${over.length}</div><div class="m">needs journeymen</div></div>`:""}
+    ${crit.length?`<div class="sv-stat crit"><div class="k">Days to watch</div><div class="v">${crit.length}</div><div class="m">next 2 weeks</div></div>`:""}
+    ${over.length?`<div class="sv-stat crit"><div class="k">Too many apprentices</div><div class="v">${over.length}</div><div class="m">needs more journeymen</div></div>`:""}
   </div>`;
 
   // what needs doing right now — empty most days, and that is the point
@@ -396,7 +396,7 @@ function renderBoard(){
   todays.forEach(m=>{ attention.push(`<div class="markrow"><span class="when">Today</span>${markHTML(m,true)}
       <span class="muted">${esc(jobNameFor(m.job))}</span></div>`); });
 
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Needs you</h2>${attention.length?`<span class="sub">${attention.length}</span>`:""}</div>
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Needs you today</h2>${attention.length?`<span class="sub">${attention.length}</span>`:""}</div>
     <div class="sv-pb">${attention.length?attention.join(""):`<div class="sv-empty">Nothing to deal with. Every job has someone running it and nothing is flagged for today.</div>`}</div></div>`;
 
   // the board itself — job, who runs it, how many people, what is coming
@@ -498,13 +498,13 @@ function renderJobDetail(num){
     </div></div>`;
 
   /* --- day flags --- */
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Day flags</h2>
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Days to watch</h2>
       <button class="btn sm" data-svaddmark="${esc(num)}">+ Mark a day</button></div>
     <div class="sv-pb">${ mk.length ? mk.map(m=>`<div class="markrow">
         <span class="when">${esc(dowShort(m.date))} ${esc(shortDate(m.date))}</span>${markHTML(m,false)}
         <span class="muted num" style="font-size:11px">${esc(relDay(m.date))}</span>
         <button class="x" data-svdelmark="${esc(m.id)}" title="Remove">✕</button></div>`).join("")
-      : `<div class="sv-empty">No days flagged. Mark the days this foreman needs extra help, needs fewer hands, or the job goes critical.</div>` }</div></div>`;
+      : `<div class="sv-empty">Nothing marked. Mark the days this job needs extra help, needs fewer hands, or is a big day like a shutdown.</div>` }</div></div>`;
 
   h+=`</div><div>`;
 
@@ -621,7 +621,7 @@ function renderAsked(){
 function renderSchedule(){
   const days=SCHED_WEEKS*7;
   let h=`<div class="sv-panel"><div class="sv-ph"><h2>Schedule</h2>
-      <span class="sub">${SCHED_WEEKS} weeks · tap a day to flag it</span></div>
+      <span class="sub">tap a day to mark it</span></div>
     <div class="sv-pb"><div class="acts" style="margin-bottom:12px">
       <span class="mark extra"><b>+</b> extra help</span>
       <span class="mark less"><b>−</b> fewer hands</span>

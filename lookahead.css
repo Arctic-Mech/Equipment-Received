@@ -27,25 +27,25 @@ html,body{margin:0;padding:0}
 body{font-family:'Inter',-apple-system,system-ui,sans-serif;background:var(--surface);color:var(--ink);
   -webkit-font-smoothing:antialiased;overflow-wrap:break-word}
 button{font-family:inherit;cursor:pointer;border:none;background:none;touch-action:manipulation;color:inherit}
-input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
+input,select,textarea{font-family:inherit;font-size:17px;color:var(--ink)}
 a{color:var(--blue);text-decoration:none}
 
 /* appbar */
 .la-appbar{position:sticky;top:0;z-index:40;background:var(--card);border-bottom:1px solid var(--line);
   padding:calc(env(safe-area-inset-top) + 10px) 14px 0}
 .la-appbar-row{display:flex;align-items:center;gap:10px;justify-content:space-between}
-.la-back{font-weight:700;font-size:13px;color:var(--steel);flex:none}
+.la-back{font-weight:700;font-size:15px;color:var(--steel);flex:none}
 .la-title{flex:1;min-width:0;text-align:center;line-height:1.1}
-.la-title b{display:block;font-size:16px;letter-spacing:.01em}
-.la-title span{display:block;font-size:11px;color:var(--steel)}
+.la-title b{display:block;font-size:17px;letter-spacing:.01em}
+.la-title span{display:block;font-size:13.5px;color:var(--steel)}
 .la-who{display:flex;align-items:center;gap:7px;flex:none;background:var(--surface);border:1px solid var(--line);
-  border-radius:999px;padding:5px 11px 5px 5px;font-size:12.5px;font-weight:600;max-width:42vw}
+  border-radius:999px;padding:5px 11px 5px 5px;font-size:14.5px;font-weight:600;max-width:42vw}
 .la-who span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#laWhoAv{width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;font-size:11px;font-weight:700;
+#laWhoAv{width:30px;height:30px;border-radius:50%;background:var(--blue);color:#fff;font-size:13.5px;font-weight:700;
   display:flex;align-items:center;justify-content:center;flex:none}
 .la-nav{display:flex;gap:4px;overflow-x:auto;padding:10px 0 0;scrollbar-width:none}
 .la-nav::-webkit-scrollbar{display:none}
-.la-nav button{white-space:nowrap;padding:9px 14px;font-size:13.5px;font-weight:650;color:var(--steel);
+.la-nav button{white-space:nowrap;padding:9px 14px;font-size:15px;font-weight:650;color:var(--steel);
   border-bottom:3px solid transparent;border-radius:0}
 .la-nav button.on{color:var(--ink);border-bottom-color:var(--blue)}
 
@@ -62,37 +62,36 @@ a{color:var(--blue);text-decoration:none}
 
 /* blocks */
 .la-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:14px}
-.la-h{font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;font-size:15px;letter-spacing:.04em;
-  text-transform:uppercase;color:var(--ink-soft);margin:0 0 10px}
-.la-sub{font-size:12.5px;color:var(--steel);margin:-6px 0 12px}
+.la-h{font-weight:750;font-size:20px;letter-spacing:-.01em;color:var(--ink);margin:0 0 8px;line-height:1.25}
+.la-sub{font-size:15px;color:var(--ink-soft);margin:-4px 0 14px;line-height:1.45}
 .la-empty{text-align:center;padding:40px 16px;color:var(--steel)}
 .la-empty .ico{font-size:38px;opacity:.5;margin-bottom:8px}
 .la-notice{padding:14px;border-radius:var(--radius);background:var(--amber-soft);color:var(--amber);
-  border:1px solid var(--amber);font-size:14px;font-weight:600;line-height:1.4}
+  border:1px solid var(--amber);font-size:15.5px;font-weight:600;line-height:1.4}
 
 .la-field{margin-bottom:11px}
-.la-field label{display:block;font-size:12px;font-weight:650;color:var(--steel);margin-bottom:4px}
-.la-in,.la-sel,.la-ta{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
-.la-ta{min-height:54px;resize:vertical}
+.la-field label{display:block;font-size:15px;font-weight:650;color:var(--ink-soft);margin-bottom:5px}
+.la-in,.la-sel,.la-ta{width:100%;min-height:48px;padding:12px 13px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+.la-ta{min-height:76px;resize:vertical;line-height:1.45}
 .la-row{display:flex;gap:8px;align-items:center}
 .la-row>*{min-width:0}
 
-.la-btn{display:inline-flex;align-items:center;gap:7px;justify-content:center;padding:10px 15px;border-radius:10px;
-  font-weight:700;font-size:13.5px;background:var(--blue);color:#fff}
+.la-btn{display:inline-flex;align-items:center;gap:7px;justify-content:center;min-height:48px;padding:12px 18px;border-radius:10px;
+  font-weight:700;font-size:15px;background:var(--blue);color:#fff}
 .la-btn.ghost{background:var(--card);color:var(--blue);border:1.5px solid var(--blue)}
 .la-btn.soft{background:var(--surface);color:var(--steel);border:1px solid var(--line)}
 .la-btn.danger{background:var(--red)}
 .la-btn.wide{width:100%}
 .la-btn:disabled{opacity:.4}
-.mini{font-size:11.5px;font-weight:650;padding:5px 10px;border-radius:7px;border:1px solid var(--line);
+.mini{font-size:13.5px;font-weight:650;padding:5px 10px;border-radius:7px;border:1px solid var(--line);
   background:var(--card);color:var(--steel)}
 .mini.on{background:var(--blue);color:#fff;border-color:var(--blue)}
 .mini.del:active{background:var(--red-soft)}
 
 .la-chips{display:flex;flex-wrap:wrap;gap:6px}
 .la-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 11px;border-radius:999px;
-  background:var(--blue-soft);color:var(--ink);font-size:12px;font-weight:650}
-.la-chip button{width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.08);font-size:12px;line-height:1;
+  background:var(--blue-soft);color:var(--ink);font-size:14px;font-weight:650}
+.la-chip button{width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.08);font-size:14px;line-height:1;
   display:flex;align-items:center;justify-content:center}
 .la-chip.trade-sheet{background:var(--w2)} .la-chip.trade-piping{background:var(--w3)}
 
@@ -100,21 +99,21 @@ a{color:var(--blue);text-decoration:none}
 .la-weeks{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:820px){ .la-weeks{grid-template-columns:1fr 1fr 1fr} }
 .la-week{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--card)}
-.la-week-h{padding:9px 12px;font-weight:700;font-size:13px;display:flex;justify-content:space-between;align-items:center}
+.la-week-h{padding:9px 12px;font-weight:700;font-size:15px;display:flex;justify-content:space-between;align-items:center}
 .la-week.w1 .la-week-h{background:var(--w1)} .la-week.w2 .la-week-h{background:var(--w2)} .la-week.w3 .la-week-h{background:var(--w3)}
-.la-week-h .tag{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--steel)}
+.la-week-h .tag{font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--steel)}
 .la-week-body{padding:10px 12px}
 .la-task{border:1px solid var(--line);border-radius:9px;padding:9px;margin-bottom:8px;background:var(--surface)}
 .la-task .t-top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:5px}
-.la-task .t-job{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:var(--blue)}
-.la-task .t-men{font-size:12px;font-weight:700;color:var(--ink)}
-.la-task .t-text{font-size:13px;line-height:1.35}
+.la-task .t-job{font-family:'JetBrains Mono',monospace;font-size:13.5px;font-weight:700;color:var(--blue)}
+.la-task .t-men{font-size:14px;font-weight:700;color:var(--ink)}
+.la-task .t-text{font-size:15px;line-height:1.35}
 .la-task .t-acts{display:flex;gap:6px;margin-top:6px}
 
 /* rows / tables for PM + Super */
-.la-table{width:100%;border-collapse:collapse;font-size:13px}
+.la-table{width:100%;border-collapse:collapse;font-size:15px}
 .la-table th,.la-table td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
-.la-table th{background:var(--surface);font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--steel)}
+.la-table th{background:var(--surface);font-size:13.5px;letter-spacing:.03em;text-transform:uppercase;color:var(--steel)}
 .la-table td.num{text-align:center;font-weight:700}
 .la-jump{background:var(--amber-soft);color:var(--amber);font-weight:800}
 .la-big{outline:2px solid var(--amber)}
@@ -122,49 +121,49 @@ a{color:var(--blue);text-decoration:none}
 /* ---- the lookahead sheet: header, day-by-day manpower grid, requirement boxes ---- */
 .la-sheet-head{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
 @media(min-width:620px){ .la-sheet-head{grid-template-columns:repeat(4,1fr)} }
-.la-sheet-head label{display:block;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--steel);margin-bottom:2px}
-.la-sheet-head b{font-size:14px}
+.la-sheet-head label{display:block;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--steel);margin-bottom:2px}
+.la-sheet-head b{font-size:15.5px}
 
 .la-grid{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px}
-table.la-mp{border-collapse:collapse;font-size:12px;min-width:max-content}
+table.la-mp{border-collapse:collapse;font-size:14px;min-width:max-content}
 table.la-mp th,table.la-mp td{border:1px solid var(--line);text-align:center;padding:0}
 table.la-mp .tcol{position:sticky;left:0;z-index:2;background:var(--card);text-align:left;min-width:150px;max-width:150px;padding:6px 8px;vertical-align:top}
 table.la-mp thead .tcol{z-index:3;background:var(--surface)}
 /* Left column: job number stacked over project name (kept narrow so all 3 weeks fit on a tablet). */
-.la-mp td.tcol{min-width:88px;max-width:88px}
+.la-mp td.tcol{min-width:104px;max-width:104px}
 .la-mp .jcell{display:flex;flex-direction:column;gap:3px}
 .la-mp .jcell.ro{gap:1px;padding:5px 2px}
 .la-mp .jtop{display:flex;gap:4px;align-items:center}
-.la-mp .tc-job{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:var(--blue);white-space:nowrap}
-.la-mp .tc-name{font-size:11px;color:var(--steel);line-height:1.2;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.la-mp .tc-job{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--blue);white-space:nowrap}
+.la-mp .tc-name{font-size:13.5px;color:var(--steel);line-height:1.2;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .la-mp .rin{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:5px 6px;min-width:0}
 .la-mp .rin:focus{outline:2px solid var(--blue);outline-offset:-2px}
-.la-mp .rin-job{flex:1;min-width:0;font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:var(--blue)}
-.la-mp .rin-name{width:100%;font-size:11px;color:var(--steel)}
+.la-mp .rin-job{flex:1;min-width:0;font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--blue)}
+.la-mp .rin-name{width:100%;font-size:13.5px;color:var(--steel)}
 .la-mp .rin-del{flex:none;width:26px;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--red);font-weight:700}
 /* Day cells — sized so the full 3 weeks fit without scrolling on a tablet; readable crew numbers. */
-.la-mp .wkh{background:var(--surface);font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--steel);padding:6px 0}
-.la-mp .dh{background:var(--surface);font-size:12.5px;font-weight:700;color:var(--ink-soft);width:29px;min-width:29px;padding:5px 0;line-height:1.05}
-.la-mp .dh span{display:block;font-size:9px;font-weight:600;color:var(--steel)}
+.la-mp .wkh{background:var(--surface);font-size:14px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--steel);padding:6px 0}
+.la-mp .dh{background:var(--surface);font-size:14.5px;font-weight:700;color:var(--ink-soft);width:38px;min-width:38px;padding:6px 0;line-height:1.1}
+.la-mp .dh span{display:block;font-size:11.5px;font-weight:600;color:var(--steel)}
 .la-mp .dh.w1,.la-mp td.day.w1{background:var(--w1)} .la-mp .dh.w2,.la-mp td.day.w2{background:var(--w2)} .la-mp .dh.w3,.la-mp td.day.w3{background:var(--w3)}
-.la-mp td.day{width:29px;min-width:29px;height:44px}
-.la-mp td.day input{width:100%;height:42px;border:none;background:transparent;text-align:center;font-size:16px;font-weight:700;padding:0;color:var(--ink)}
+.la-mp td.day{width:38px;min-width:38px;height:52px}
+.la-mp td.day input{width:100%;height:50px;border:none;background:transparent;text-align:center;font-size:20px;font-weight:700;padding:0;color:var(--ink)}
 .la-mp td.day input::placeholder{color:transparent}
 .la-mp td.day input:focus{outline:2px solid var(--blue);outline-offset:-2px;border-radius:6px}
-.la-mp .men{min-width:28px;width:28px;font-weight:800;padding:0 2px;font-size:15px}
-.la-mp thead .men{background:var(--surface);font-size:10px;color:var(--steel)}
+.la-mp .men{min-width:28px;width:28px;font-weight:800;padding:0 2px;font-size:16px}
+.la-mp thead .men{background:var(--surface);font-size:12.5px;color:var(--steel)}
 /* Distinct footer colour for the totals line. */
-.la-mp .totr td{background:var(--ink-soft);color:#fff;font-weight:800;font-size:15px;height:38px;border-color:var(--ink-soft)}
-.la-mp .totr .tcol{position:sticky;left:0;z-index:2;background:var(--ink-soft);color:#fff;font-family:'Barlow Condensed','Inter',sans-serif;letter-spacing:.03em;text-transform:uppercase;font-size:12px;text-align:left;padding:0 8px}
+.la-mp .totr td{background:var(--ink-soft);color:#fff;font-weight:800;font-size:16px;height:38px;border-color:var(--ink-soft)}
+.la-mp .totr .tcol{position:sticky;left:0;z-index:2;background:var(--ink-soft);color:#fff;font-family:'Barlow Condensed','Inter',sans-serif;letter-spacing:.03em;text-transform:uppercase;font-size:14px;text-align:left;padding:0 8px}
 .la-mp td.num{font-weight:700}
 /* Only widen the day cells on large screens — on tablets they stay narrow so all 3 weeks fit. */
-@media(min-width:1024px){ .la-mp td.tcol{min-width:120px;max-width:120px} .la-mp .dh,.la-mp td.day{width:42px;min-width:42px} .la-mp td.day input{font-size:19px} .la-mp .men{width:36px;min-width:36px} }
+@media(min-width:1024px){ .la-mp td.tcol{min-width:136px;max-width:136px} .la-mp .dh,.la-mp td.day{width:50px;min-width:50px} .la-mp td.day input{font-size:22px} .la-mp .men{width:42px;min-width:42px} }
 /* ---- 3-week day-detail calendar: big day boxes, notes shown inside the day (like deliveries) ---- */
 .la-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
 .la-cal .cdow{text-align:center;font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;text-transform:uppercase;
-  letter-spacing:.04em;font-size:11.5px;color:var(--steel-light);padding:1px 0 3px}
+  letter-spacing:.04em;font-size:13.5px;color:var(--steel-light);padding:1px 0 3px}
 .la-cal .cwk{grid-column:1 / -1;font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;text-transform:uppercase;
-  letter-spacing:.03em;font-size:12px;color:var(--steel);padding:7px 2px 2px;border-top:1px solid var(--line-soft);margin-top:3px}
+  letter-spacing:.03em;font-size:14px;color:var(--steel);padding:7px 2px 2px;border-top:1px solid var(--line-soft);margin-top:3px}
 .la-cal .cwk:first-of-type{border-top:none;margin-top:0;padding-top:1px}
 .la-cal .cday{display:flex;flex-direction:column;text-align:left;min-height:118px;border:1px solid var(--line);
   border-radius:10px;background:var(--card);padding:6px 6px 5px;overflow:hidden;width:100%}
@@ -174,40 +173,46 @@ table.la-mp thead .tcol{z-index:3;background:var(--surface)}
 .la-cal .cday.today{border-color:var(--blue);border-width:2px;padding:5px 5px 4px}
 .la-cal .cday.has{border-color:var(--amber)}
 .la-cal .cday-top{display:flex;align-items:center;justify-content:space-between;gap:3px;margin-bottom:3px}
-.la-cal .cnum{font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;font-size:17px;line-height:1;color:var(--ink)}
-.la-cal .ccrew{font-size:10.5px;font-weight:700;color:var(--steel);white-space:nowrap}
+.la-cal .cnum{font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;font-size:18px;line-height:1;color:var(--ink)}
+.la-cal .ccrew{font-size:13px;font-weight:700;color:var(--steel);white-space:nowrap}
 /* small job-number badges, from the manpower grid */
 .la-cal .cbadges{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:3px}
-.la-cal .jbadge{font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:700;color:var(--blue);
+.la-cal .jbadge{font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;color:var(--blue);
   background:var(--blue-soft);border-radius:4px;padding:1px 4px;line-height:1.4;white-space:nowrap}
 /* the day's tasks */
 .la-cal .ctasks{flex:1;display:flex;flex-direction:column;gap:3px;min-height:0}
-.la-cal .ctask{font-size:11.5px;line-height:1.2;color:var(--ink-soft);background:var(--card);border-radius:5px;
+.la-cal .ctask{font-size:13.5px;line-height:1.2;color:var(--ink-soft);background:var(--card);border-radius:5px;
   padding:2px 4px;overflow-wrap:break-word;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .la-cal .cday.has .ctask{background:var(--amber-soft);color:var(--amber);font-weight:600}
-.la-cal .cadd{font-size:20px;font-weight:700;color:var(--steel-light);line-height:1}
-@media(max-width:600px){ .la-cal{gap:4px} .la-cal .cday{min-height:92px;padding:5px 3px 4px}
-  .la-cal .cnum{font-size:15px} .la-cal .ccrew{font-size:9px} .la-cal .jbadge{font-size:8px;padding:1px 3px}
-  .la-cal .ctask{font-size:10px;-webkit-line-clamp:2;padding:1px 3px} }
+.la-cal .cadd{font-size:22px;font-weight:700;color:var(--steel-light);line-height:1}
+/* Seven cells across a phone leaves about 45px each, so the day number and the crew count stack
+   instead of fighting for one line, and the job badge gets the full width of the cell. */
+@media(max-width:600px){ .la-cal{gap:4px} .la-cal .cday{min-height:104px;padding:5px 4px 4px}
+  .la-cal .cday-top{flex-direction:column;align-items:flex-start;gap:0}
+  .la-cal .cnum{font-size:17px} .la-cal .ccrew{font-size:13px}
+  .la-cal .cbadges{flex-wrap:nowrap;gap:2px}
+  .la-cal .jbadge{font-size:11px;padding:1px 2px;letter-spacing:-.04em;min-width:0;
+    overflow:hidden;text-overflow:ellipsis}
+  .la-cal .ctask{font-size:13px;-webkit-line-clamp:2;padding:1px 3px} }
 @media(min-width:760px){ .la-cal{gap:7px} .la-cal .cday{min-height:150px;padding:9px 10px 8px}
-  .la-cal .cnum{font-size:20px} .la-cal .jbadge{font-size:11px} .la-cal .ctask{font-size:13px;-webkit-line-clamp:3} }
+  .la-cal .cnum{font-size:22px} .la-cal .jbadge{font-size:13.5px} .la-cal .ctask{font-size:15px;-webkit-line-clamp:3} }
 /* day-task modal: existing tasks list + add/edit form */
 .dt-list{margin-bottom:6px}
 .dt-row{display:flex;gap:8px;align-items:stretch;margin-bottom:7px}
-.dt-edit{flex:1;text-align:left;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:10px 11px;font-size:14px;line-height:1.3}
-.dt-edit .dt-meta{display:block;font-size:11px;color:var(--steel);margin-top:3px}
-.dt-del{flex:none;width:40px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--red);font-weight:700;font-size:15px}
-.dt-empty{color:var(--steel);font-size:13px;padding:6px 2px 10px}
-.dt-form .dt-lbl{display:block;font-size:12px;font-weight:650;color:var(--steel);margin-bottom:4px}
-.dt-meta{font-size:11px;color:var(--steel)}
+.dt-edit{flex:1;text-align:left;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:10px 11px;font-size:15.5px;line-height:1.3}
+.dt-edit .dt-meta{display:block;font-size:13.5px;color:var(--steel);margin-top:3px}
+.dt-del{flex:none;width:40px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--red);font-weight:700;font-size:16px}
+.dt-empty{color:var(--steel);font-size:15px;padding:6px 2px 10px}
+.dt-form .dt-lbl{display:block;font-size:14px;font-weight:650;color:var(--steel);margin-bottom:4px}
+.dt-meta{font-size:13.5px;color:var(--steel)}
 .dt-btns{display:flex;gap:10px;margin-top:12px}
 .dt-btns .la-btn.soft{flex:none}
 
 .la-reqs{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:720px){ .la-reqs{grid-template-columns:1fr 1fr} }
-.la-ro{border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:9px 11px;font-size:13px;line-height:1.4;white-space:pre-wrap;min-height:40px}
+.la-ro{border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:9px 11px;font-size:15px;line-height:1.4;white-space:pre-wrap;min-height:40px}
 .la-forow{cursor:pointer} .la-forow:active{background:var(--surface)}
-.la-star{font-size:17px;line-height:1;color:var(--steel-light);padding:0 4px 0 0;vertical-align:-1px}
+.la-star{font-size:18px;line-height:1;color:var(--steel-light);padding:0 4px 0 0;vertical-align:-1px}
 .la-star.on{color:var(--amber)}
 
 /* ---- mobile task cards: identity on top, 3 stacked week rows of 7 day cells (no sideways scroll) ---- */
@@ -215,44 +220,44 @@ table.la-mp thead .tcol{z-index:3;background:var(--surface)}
 .la-tcard.totcard{background:var(--surface)}
 .la-tcard .tc-id{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 .la-tcard .tc-id.ro{gap:8px;flex-wrap:wrap}
-.la-tcard .rin{border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:7px 8px;min-width:0;font-size:13px}
+.la-tcard .rin{border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:7px 8px;min-width:0;font-size:15px}
 .la-tcard .rin:focus{outline:2px solid var(--blue);outline-offset:-2px}
 .la-tcard .rin-job{width:84px;flex:none;font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--blue)}
 .la-tcard .rin-name{flex:1}
 .la-tcard .rin-txt{width:100%;margin-bottom:9px}
-.la-tcard .rin-del{flex:none;width:34px;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--red);font-weight:700;font-size:14px}
-.la-tcard .tc-id.ro .tc-job{font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--blue);font-size:13px}
-.la-tcard .tc-id.ro .tc-name{font-size:12.5px;color:var(--steel)}
-.la-tcard .tc-txt{font-size:13px;line-height:1.35;margin-bottom:9px}
+.la-tcard .rin-del{flex:none;width:34px;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--red);font-weight:700;font-size:15.5px}
+.la-tcard .tc-id.ro .tc-job{font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--blue);font-size:15px}
+.la-tcard .tc-id.ro .tc-name{font-size:14.5px;color:var(--steel)}
+.la-tcard .tc-txt{font-size:15px;line-height:1.35;margin-bottom:9px}
 .la-wk{display:flex;flex-direction:column;gap:4px}
 .la-wk .wk-hd,.la-wk .wk-row{display:flex;gap:4px;align-items:stretch}
-.la-wk .wk-lab{flex:none;width:38px;font-size:10px;font-weight:800;color:var(--steel);display:flex;flex-direction:column;justify-content:center;line-height:1.05}
+.la-wk .wk-lab{flex:none;width:38px;font-size:12.5px;font-weight:800;color:var(--steel);display:flex;flex-direction:column;justify-content:center;line-height:1.05}
 .la-wk .wk-lab i{font-style:normal;font-weight:600;opacity:.7}
 .la-wk .wk-c{flex:1 1 0;min-width:0;text-align:center}
-.la-wk .wk-hd .wk-c{font-size:10px;font-weight:700;color:var(--steel);padding-bottom:1px}
-.la-wk .wk-row .wk-c{font-size:14px;font-weight:700;height:36px;line-height:36px;border-radius:7px;background:var(--surface)}
+.la-wk .wk-hd .wk-c{font-size:12.5px;font-weight:700;color:var(--steel);padding-bottom:1px}
+.la-wk .wk-row .wk-c{font-size:15.5px;font-weight:700;height:36px;line-height:36px;border-radius:7px;background:var(--surface)}
 .la-wk input.wk-c{border:1px solid var(--line);background:var(--surface);padding:0;color:var(--ink);font-weight:700;height:36px}
 .la-wk input.wk-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
 .la-tcard.totcard .wk-row .wk-c{background:transparent;font-weight:800}
-.la-tcard .tc-men{margin-top:8px;font-size:11.5px;font-weight:650;color:var(--steel);text-align:right}
+.la-tcard .tc-men{margin-top:8px;font-size:13.5px;font-weight:650;color:var(--steel);text-align:right}
 .la-pmrow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
-.la-pmrow .pm-job{flex:none;width:76px;font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;color:var(--blue)}
+.la-pmrow .pm-job{flex:none;width:76px;font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--blue)}
 .la-pmrow .pm-in{flex:1}
 
 /* ---- one week at a time: big dated day cells, week nav, wizard, collapsible sections ---- */
 .la-weeknav{display:flex;align-items:center;gap:8px;margin-bottom:12px}
-.wn-btn{flex:none;padding:11px 15px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:800;font-size:14px;color:var(--blue)}
+.wn-btn{flex:none;padding:11px 15px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:800;font-size:15.5px;color:var(--blue)}
 .wn-btn:disabled{opacity:.35;color:var(--steel)}
 .wn-mid{flex:1;text-align:center;line-height:1.1}
-.wn-mid b{display:block;font-size:14.5px}
-.wn-mid span{font-size:11.5px;color:var(--steel)}
+.wn-mid b{display:block;font-size:16px}
+.wn-mid span{font-size:13.5px;color:var(--steel)}
 .wk1-hd,.wk1-row{display:flex;gap:4px}
 .wk1-hd{margin-top:2px}
 .wk1-c{flex:1 1 0;min-width:0;text-align:center}
-.wk1-hd .wk1-c{font-size:10px;color:var(--steel);line-height:1.1;padding-bottom:3px}
+.wk1-hd .wk1-c{font-size:12.5px;color:var(--steel);line-height:1.1;padding-bottom:3px}
 .wk1-hd .wk1-c b{display:block;font-weight:700}
-.wk1-hd .wk1-c i{font-style:normal;font-weight:600;opacity:.7;font-size:9.5px}
-.wk1-row .wk1-c{font-size:16px;font-weight:700;height:44px;line-height:44px;border-radius:9px;background:var(--surface)}
+.wk1-hd .wk1-c i{font-style:normal;font-weight:600;opacity:.7;font-size:12px}
+.wk1-row .wk1-c{font-size:17px;font-weight:700;height:44px;line-height:44px;border-radius:9px;background:var(--surface)}
 input.wk1-c{border:1px solid var(--line);background:var(--surface);padding:0;color:var(--ink);font-weight:700;height:44px;width:100%}
 input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
 .totcard .wk1-row .wk1-c{background:transparent;font-weight:800}
@@ -261,20 +266,20 @@ input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
 .la-wizdots span.on{background:var(--blue)}
 .la-wizdots span.done{background:var(--green)}
 .la-wiznav{display:flex;gap:10px;margin:2px 0 22px}
-.la-wiznav .la-btn{flex:1;padding:15px 12px;font-size:15px}
-.la-collap{display:flex;width:100%;align-items:center;justify-content:space-between;padding:13px 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface);font-family:'Barlow Condensed','Inter',sans-serif;font-weight:700;letter-spacing:.03em;text-transform:uppercase;font-size:14px;color:var(--ink-soft);margin-bottom:12px}
-.la-collap .chev{color:var(--steel);font-size:13px}
+.la-wiznav .la-btn{flex:1;padding:15px 12px;font-size:16px}
+.la-collap{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;min-height:58px;padding:15px 16px;border:1px solid var(--line);border-radius:11px;background:var(--surface);font-weight:650;font-size:17px;color:var(--ink-soft);margin-bottom:12px;text-align:left}
+.la-collap .chev{color:var(--steel);font-size:17px;flex:none}
 
 .la-conf{border:1px solid var(--line);border-left:4px solid var(--steel-light);border-radius:9px;padding:11px;margin-bottom:10px;background:var(--card)}
 .la-conf.co{border-left-color:var(--red)}
 .la-conf.upcoming{border-left-color:var(--amber)}
 .la-conf .c-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
-.la-conf .c-type{font-weight:700;font-size:13px}
-.la-conf .c-job{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--blue);font-weight:700}
-.la-conf .c-meta{font-size:11.5px;color:var(--steel);margin-top:2px}
-.la-conf .c-what{font-size:13px;line-height:1.4;margin-top:6px}
+.la-conf .c-type{font-weight:700;font-size:15px}
+.la-conf .c-job{font-family:'JetBrains Mono',monospace;font-size:13.5px;color:var(--blue);font-weight:700}
+.la-conf .c-meta{font-size:13.5px;color:var(--steel);margin-top:2px}
+.la-conf .c-what{font-size:15px;line-height:1.4;margin-top:6px}
 .la-conf .c-flags{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
-.la-badge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;background:var(--line-soft);color:var(--steel)}
+.la-badge{font-size:13px;font-weight:700;padding:2px 7px;border-radius:5px;background:var(--line-soft);color:var(--steel)}
 .la-badge.co{background:var(--red-soft);color:var(--red)}
 .la-badge.ok{background:var(--green-soft);color:var(--green)}
 .la-badge.sample{background:var(--amber-soft);color:var(--amber)}
@@ -287,24 +292,24 @@ input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
 @media(min-width:620px){ .la-modal-back{align-items:center} .la-modal{border-radius:18px} }
 .la-grip{width:40px;height:4px;border-radius:2px;background:var(--line);margin:6px auto 4px}
 .la-modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.la-modal-head h3{margin:0;font-size:17px}
-.la-x{width:34px;height:34px;border-radius:50%;background:var(--surface);font-size:15px;color:var(--steel)}
+.la-modal-head h3{margin:0;font-size:18px}
+.la-x{width:34px;height:34px;border-radius:50%;background:var(--surface);font-size:16px;color:var(--steel)}
 
 /* toast + dead banner */
 .la-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center}
-.la-toast div{background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;
+.la-toast div{background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:999px;font-size:15px;font-weight:600;
   box-shadow:0 6px 24px rgba(0,0,0,.25);animation:tin .2s}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 .fb-dead{position:fixed;left:0;right:0;top:0;z-index:300;background:var(--red);color:#fff;padding:12px 16px;display:flex;
-  gap:12px;align-items:center;justify-content:center;font-size:13.5px;font-weight:600;flex-wrap:wrap}
+  gap:12px;align-items:center;justify-content:center;font-size:15px;font-weight:600;flex-wrap:wrap}
 .fb-dead button{background:#fff;color:var(--red);font-weight:800;padding:7px 14px;border-radius:8px}
-.la-saved{font-size:12px;font-weight:650;color:var(--green)}
+.la-saved{font-size:14px;font-weight:650;color:var(--green)}
 .la-saved.bad{color:var(--red)}
 
 
 /* ---------- a foreman's own sheet: two numbered steps, the rest folded away ---------- */
 .la-step{display:inline-block;margin-bottom:6px;padding:3px 9px;border-radius:999px;
-  background:var(--blue);color:#fff;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+  background:var(--blue);color:#fff;font-size:13.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
 .la-finish{display:flex;flex-direction:column;gap:10px}
 .la-done{display:flex;align-items:center;justify-content:center;gap:10px;padding:11px;
-  border-radius:11px;background:var(--green-soft);color:var(--green);font-weight:700;font-size:14.5px}
+  border-radius:11px;background:var(--green-soft);color:var(--green);font-weight:700;font-size:16px}
