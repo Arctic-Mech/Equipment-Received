@@ -245,6 +245,13 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .pick:hover{border-color:var(--accent);color:var(--ink)}
 .pick.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .pick-none{font-size:14px;color:var(--ink-faint);line-height:1.45;padding:4px 0}
+/* Putting someone on a job: the matches are rows, not pills, because each one carries a second
+   line saying what they are and where they already are. */
+#svAssignInPick{flex-direction:column;align-items:stretch;gap:7px;max-height:252px}
+#svAssignInPick .pick{display:flex;flex-direction:column;gap:3px;width:100%;white-space:normal;
+  text-align:left;border-radius:9px;padding:10px 12px;color:var(--ink);font-size:15.5px}
+#svAssignInPick .pick .pick-sub{font-size:13px;font-weight:500;color:var(--ink-faint)}
+#svAssignInPick .pick.add{border-style:dashed;color:var(--accent)}
 @media(max-width:560px){
   .pickrow{max-height:168px}
   .pick{padding:9px 13px;font-size:15.5px}

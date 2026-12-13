@@ -172,8 +172,21 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const {p,errs}=await boot(JAREN);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
   chk(/Crew/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
-  chk(await p.locator("#svAssignPick").count()===1,"no bench picker on the job");
-  await p.locator("#svAssignPick").selectOption("c6"); await p.waitForTimeout(350);
+  /* Putting someone on the job is typing a name: nothing is listed until a letter is typed, and
+     then only the people who match. */
+  chk(await p.locator("#svAssignIn").count()===1,"no way to type a name to put someone on the job");
+  chk(await p.locator("#svAssignInPick .pick").count()===0,"nobody should be suggested before a letter is typed");
+  await p.locator("#svAssignIn").fill("zzzz"); await p.waitForTimeout(300);
+  chk(await p.locator('#svAssignInPick [data-svassign]').count()===0,"a name nobody matches must suggest nobody");
+  chk(await p.locator("#svAssignNew").count()===1,"a name nobody matches should offer to add them to the roster");
+  await p.locator("#svAssignIn").fill("doy"); await p.waitForTimeout(300);
+  const sugg=await p.locator("#svAssignInPick [data-svassign]");
+  chk(await sugg.count()===1,"typing part of a name should suggest just the people who match");
+  const sTxt=await sugg.first().innerText();
+  chk(/Finn Doyle/.test(sTxt),"the suggestion should name the person");
+  chk(/bench/i.test(sTxt),"the suggestion should say where they already are");
+  chk(await p.locator("#svAssignNew").count()===0,"no add-new offer when somebody matches");
+  await sugg.first().click(); await p.waitForTimeout(350);
   const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&(w.data.jobs||[]).includes("25-0150")));
   chk(wrote,"assigning from the bench did not save");
   // 3 JW + 3 APP is in ratio
