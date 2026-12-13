@@ -109,7 +109,8 @@ function ingestJobs(key,snap){ const m={}; snap.forEach(d=>{ const v=d.data(); c
 
 function startSync(){
   if(!fbReady){ loaded={jobs:true,crew:true,marks:true}; render(); return; }
-  onSnapshot(collection(db,"suJobs"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); SU_JOBS=l; loaded.jobs=true; render(); },
+  onSnapshot(collection(db,"suJobs"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); SU_JOBS=l; loaded.jobs=true;
+      adoptAskedJobs(); render(); },
     e=>{ loaded.jobs=true; fbNote(e,"suJobs"); render(); });
   onSnapshot(collection(db,"suCrew"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); SU_CREW=l; loaded.crew=true; render(); },
     e=>{ loaded.crew=true; fbNote(e,"suCrew"); render(); });
@@ -117,7 +118,8 @@ function startSync(){
     e=>{ loaded.marks=true; fbNote(e,"suMarks"); render(); });
   /* The foremen already say how many people they need, day by day, on their look-aheads.
      That is the number to plan to, so it is read straight from there. */
-  onSnapshot(collection(db,"laWeeks"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); LA_WEEKS=l; render(); },
+  onSnapshot(collection(db,"laWeeks"), s=>{ const l=[]; s.forEach(d=>l.push({id:d.id,...d.data()})); LA_WEEKS=l;
+      adoptAskedJobs(); render(); },
     e=>fbNote(e,"laWeeks"));
   onSnapshot(collection(db,"people"), s=>{ const l=[]; s.forEach(d=>{const v=d.data();
     l.push({id:d.id,first:v.first||"",last:v.last||"",email:v.email||""});}); PEOPLE=l; render(); },
@@ -136,6 +138,20 @@ function startSync(){
 function upsertLocal(list,rec){ const i=list.findIndex(x=>x.id===rec.id);
   if(i<0) list.push({...rec}); else list[i]={...list[i],...rec}; }
 function dropLocal(list,id){ const i=list.findIndex(x=>x.id===id); if(i>=0) list.splice(i,1); }
+/* A foreman putting a job on his look-ahead is the first anyone here hears of it. Rather than
+   leaving it to show up only under "asked for", it joins the job list on its own, marked active,
+   with whatever name the equipment side knows. Only ever added, never changed afterwards —
+   once it is on the board it is the superintendent's to edit. */
+const adopted=new Set();
+function adoptAskedJobs(){
+  if(!loaded.jobs) return;                       // wait until the real job list has arrived
+  Object.keys(askedByJob().byJob).forEach(num=>{
+    if(!num || jobByNum(num) || adopted.has(num)) return;
+    adopted.add(num);
+    saveJob({id:num, jobNumber:num, jobName:JOBDIR[num]||"", foreman:"", pm:"",
+             address:"", startTime:"", notes:"", status:"active", fromLookAhead:true});
+  });
+}
 function saveJob(j){ upsertLocal(SU_JOBS,j); render();
   if(!fbReady) return Promise.resolve();
   const {id,...rest}=j; return setDoc(doc(db,"suJobs",id),{...rest,updatedAt:serverTimestamp()})
@@ -287,7 +303,7 @@ function jobDatalist(){ const nums=[...new Set([...Object.keys(JOBDIR),...SU_JOB
 function markHTML(m,withJob){
   const k=KINDS[m.kind]||KINDS.extra;
   const body = m.kind==="critical"
-    ? `CRITICAL${m.note?` <span class="mnote">· ${esc(m.note)}</span>`:""}`
+    ? `Critical day${m.note?` <span class="mnote">· ${esc(m.note)}</span>`:""}`
     : `<b>${k.sign}${Number(m.n)||1}</b> ${k.short}${m.note?` <span class="mnote">· ${esc(m.note)}</span>`:""}`;
   return `<span class="mark ${k.cls}">${withJob?`<b>${esc(m.job)}</b> `:""}${body}</span>`;
 }
@@ -380,7 +396,7 @@ function renderBoard(){
   let h=`<div class="sv-stats">
     <div class="sv-stat acc"><div class="k">Jobs running</div><div class="v">${jobs.filter(j=>j.status!=="upcoming").length}</div><div class="m">${jobs.filter(j=>j.status==="upcoming").length} coming up</div></div>
     <div class="sv-stat ok"><div class="k">Out working</div><div class="v">${dep.jl+dep.app}</div><div class="m">${dep.fm} FM · ${dep.jw} JW · ${dep.app} APP</div></div>
-    <div class="sv-stat ${unassigned().length?"warn":""}"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">no job yet</div></div>
+    <div class="sv-stat"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">no job yet</div></div>
     ${crit.length?`<div class="sv-stat crit"><div class="k">Days to watch</div><div class="v">${crit.length}</div><div class="m">next 2 weeks</div></div>`:""}
     ${over.length?`<div class="sv-stat crit"><div class="k">Too many apprentices</div><div class="v">${over.length}</div><div class="m">needs more journeymen</div></div>`:""}
   </div>`;
@@ -560,7 +576,7 @@ function renderCrew(){
   const t=crewCounts(all);
   let h=`<div class="sv-stats">
     <div class="sv-stat acc"><div class="k">On the roster</div><div class="v">${all.length}</div><div class="m">${t.fm} FM · ${t.jw} JW · ${t.app} APP</div></div>
-    <div class="sv-stat ${unassigned().length?"warn":"ok"}"><div class="k">Unassigned</div><div class="v">${unassigned().length}</div><div class="m">available now</div></div>
+    <div class="sv-stat"><div class="k">Unassigned</div><div class="v">${unassigned().length}</div><div class="m">available now</div></div>
     <div class="sv-stat"><div class="k">Foremen</div><div class="v">${t.fm}</div><div class="m">running jobs</div></div>
     <div class="sv-stat"><div class="k">Journey-level</div><div class="v">${t.jl}</div><div class="m">foremen + journeymen</div></div>
     <div class="sv-stat"><div class="k">Apprentices</div><div class="v">${t.app}</div><div class="m">company-wide</div></div>
