@@ -56,6 +56,10 @@ a{color:var(--blue);text-decoration:none}
 .gridcard .la-h,.gridcard .la-sub,.gridcard #laAddRow{margin-left:14px;margin-right:14px;width:auto}
 .gridcard #laAddRow{width:calc(100% - 28px)}
 @media(max-width:1023px){ .gridcard{margin-left:-14px;margin-right:-14px;border-radius:0;border-left:none;border-right:none} }
+/* ...but inside a week's drop-down it must stay within that week's outline. */
+.wk-body .gridcard{margin-left:0;margin-right:0;border:1px solid var(--line);border-radius:var(--radius)}
+.gridcard .la-step{margin-left:14px}
+.gridcard [data-lastep]{margin-left:14px;width:calc(100% - 28px)}
 .la-skel{height:120px;border-radius:var(--radius);background:linear-gradient(90deg,var(--line-soft),var(--surface),var(--line-soft));
   background-size:200% 100%;animation:sh 1.3s infinite}
 @keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
@@ -321,9 +325,33 @@ input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
 .la-saved.bad{color:var(--red)}
 
 
-/* ---------- a foreman's own sheet: two numbered steps, the rest folded away ---------- */
+/* ---------- a foreman's own sheet: three weeks, three numbered steps inside each ---------- */
 .la-step{display:inline-block;margin-bottom:6px;padding:3px 9px;border-radius:999px;
   background:var(--blue);color:#fff;font-size:13.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.wk-intro{margin:0 2px 12px}
+.wk-acc{margin-bottom:12px;scroll-margin-top:124px}   /* clear of the sticky title bar + tabs */
+.wk-head{display:flex;width:100%;align-items:center;gap:10px;min-height:64px;padding:14px 16px;
+  border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left}
+.wk-acc.open .wk-head{border-color:var(--blue);border-bottom-left-radius:0;border-bottom-right-radius:0}
+.wk-acc.done .wk-head{background:var(--green-soft);border-color:var(--line)}
+.wk-head .wk-n{font-size:18px;font-weight:800;color:var(--ink);flex:none}
+.wk-head .wk-when{font-size:14px;color:var(--steel);flex:1;min-width:0}
+.wk-head .wk-state{font-size:13.5px;font-weight:700;color:var(--steel);flex:none}
+.wk-acc.done .wk-head .wk-state{color:var(--green)}
+.wk-head .wk-caret{color:var(--steel);font-size:16px;flex:none}
+.wk-body{border:1px solid var(--blue);border-top:none;border-radius:0 0 12px 12px;
+  padding:12px;background:var(--surface)}
+.wk-body .la-card{margin-bottom:12px}
+.wk-body .la-card:last-child{margin-bottom:0}
+.stepcard.stepdone .la-step{background:var(--green)}
+@media(max-width:430px){
+  /* Week number and how far it has got on one line, the dates underneath, caret hard right. */
+  .wk-head{flex-wrap:wrap;gap:3px 10px}
+  .wk-head .wk-state{order:1;margin-left:auto}
+  .wk-head .wk-caret{order:2}
+  .wk-head .wk-when{order:3;flex:1 0 100%}
+  .wk-body{padding:10px 7px}
+}
 .la-finish{display:flex;flex-direction:column;gap:10px}
 .la-done{display:flex;align-items:center;justify-content:center;gap:10px;padding:11px;
   border-radius:11px;background:var(--green-soft);color:var(--green);font-weight:700;font-size:16px}
@@ -347,6 +375,14 @@ input.wk1-c:focus{outline:2px solid var(--blue);outline-offset:-2px}
   .la-mp .dh,.la-mp td.day{width:37px;min-width:37px}
   .la-mp td.day input{font-size:19px}
   .la-mp .tc-job{font-size:14px} .la-mp .tc-name{font-size:12.5px} .la-mp .tc-cls{font-size:12.5px}
+  /* One week on its own has to fit a phone whole — a foreman must never lose Sunday off the edge.
+     The per-row Men total goes; the TOTAL/day row below still adds the week up. */
+  .la-mp.one .men{display:none}
+  table.la-mp.one .tcol,.la-mp.one td.tcol{min-width:96px;max-width:96px;padding:5px}
+  .la-mp.one .dh,.la-mp.one td.day{width:29px;min-width:29px}
+  .la-mp.one .dh span{font-size:10.5px}
+  .la-mp.one td.day input{font-size:17px}
+  .la-mp.one .tc-cls{font-size:11.5px} .la-mp.one .tc-name{font-size:11.5px}
 }
 
 /* ---- a day broken down: how many men on each piece of work ---- */

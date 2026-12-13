@@ -78,7 +78,7 @@ let CUR_WEEK = isoD(mondayOf(new Date()));
 function checkWeekRollover(){
   const now=isoD(mondayOf(new Date()));
   if(now===CUR_WEEK) return;
-  CUR_WEEK=now; histWeek=null; SHEET_DOC_ID=null; SHEET_FALLBACK=null;
+  CUR_WEEK=now; histWeek=null; SHEET_DOC_ID=null; SHEET_FALLBACK=null; OPEN_WEEK=null;
   ensureCurrentWeek(); render();
 }
 const weekStartN = n => addDays(CUR_WEEK, n*7);                 // n = 0,1,2
@@ -230,14 +230,15 @@ async function ensureCurrentWeek(){
   if(myWeek(CUR_WEEK)) return;
   ensuringWeek=true;
   const prior=priorWeekFor(USER.id, CUR_WEEK);
-  let tasks=[], reqs={}, dayTasks=[];
+  let tasks=[], reqs={}, dayTasks=[], weekReqs=[{},{},{}];
   if(prior && prior.weekStart===addDays(CUR_WEEK,-7)){
     // Last week ran straight into this one: roll the grid forward a week. Each task's days shift
     // left by 7, and tasks with nothing left to do drop off.
     tasks=(prior.tasks||[]).map(t=>{ const d=taskDays(t), nd=new Array(21).fill(0);
       for(let i=0;i<14;i++) nd[i]=d[i+7]; return {id:rid(),job:t.job,cls:rowCls(t),text:t.text,days:nd}; })
       .filter(t=>t.days.some(n=>n>0));
-    reqs={...(prior.reqs||{})};
+    // Week 2 and 3's notes become week 1 and 2's; week 3 starts blank.
+    weekReqs=[reqsFor(prior,1),reqsFor(prior,2),{}]; reqs={...weekReqs[0]};
     // Carry day-detail tasks forward too: shift each one's start back a week, keep the part still ahead.
     dayTasks=getDayTasks(prior).map(t=>{ const start=t.start-7, span=t.span||1;
       if(start+span<=0) return null;                 // entirely in the past now
@@ -251,8 +252,9 @@ async function ensureCurrentWeek(){
     (prior.tasks||[]).forEach(t=>{ const job=(t.job||"").trim(); if(!job||seen.has(job)) return;
       seen.add(job); tasks=tasks.concat(newJobRows(job)); });
   }
+  // A new week starts at the beginning: nothing is signed off until the foreman walks it through.
   const rec={ foremanId:USER.id, foremanName:(USER.first+" "+USER.last).trim(), trade:myTrade(),
-    weekStart:CUR_WEEK, tasks, reqs, dayTasks, dateCompleted:"", updatedAt:serverTimestamp() };
+    weekStart:CUR_WEEK, tasks, reqs, weekReqs, dayTasks, steps:[0,0,0], dateCompleted:"", updatedAt:serverTimestamp() };
   try{ await setDoc(doc(db,"laWeeks",weekDocId(USER.id,CUR_WEEK)), rec); }
   catch(e){ fbNote(e,"ensureWeek"); }
   finally{ ensuringWeek=false; }
@@ -289,16 +291,23 @@ const newJobRows = job => ROW_CLS.map(([c])=>({id:rid(), job, cls:c, text:"", da
 
 // The spreadsheet grid: job column (sticky) + 21 day columns (M–S x3) + a Men total, and a
 // TOTAL/day row. editable=true shows number boxes; false shows plain numbers. Scrolls sideways.
-function mpGrid(w, editable){
+/* The grid. `wk` limits it to one week's seven days (the foreman works a week at a time); leave it
+   out for all 21 days at once, which is how management reads a sheet. Day numbers stay absolute
+   (0–20) in data-mp either way, so a box means the same thing wherever it is drawn. */
+function mpGrid(w, editable, wk){
   const jobs=sheetJobs(w);
+  const cols=[]; const lo=(wk==null)?0:wk*7, hi=(wk==null)?21:wk*7+7;
+  for(let i=lo;i<hi;i++) cols.push(i);
   let head=`<tr><th class="tcol" rowspan="2">Job</th>`;
-  for(let wk=0;wk<3;wk++) head+=`<th colspan="7" class="wkh w${wk+1}">Week ${wk+1}</th>`;
+  if(wk==null) for(let k=0;k<3;k++) head+=`<th colspan="7" class="wkh w${k+1}">Week ${k+1}</th>`;
+  else head+=`<th colspan="7" class="wkh w${wk+1}">${esc(weekRangeLabel(weekStartN(wk)))}</th>`;
   head+=`<th class="men" rowspan="2">Men</th></tr><tr>`;
-  for(let i=0;i<21;i++) head+=`<th class="dh w${Math.floor(i/7)+1}">${DAY_LBL[i%7]}<span>${dayDM(i)}</span></th>`;
+  cols.forEach(i=>{ head+=`<th class="dh w${Math.floor(i/7)+1}">${DAY_LBL[i%7]}<span>${dayDM(i)}</span></th>`; });
   head+=`</tr>`;
   let body="";
   jobs.forEach(({job,rows})=>{
-    rows.forEach((t,ri)=>{ const days=taskDays(t), men=days.reduce((a,b)=>a+b,0), c=rowCls(t);
+    rows.forEach((t,ri)=>{ const days=taskDays(t), c=rowCls(t);
+      const men=cols.reduce((a,i)=>a+days[i],0);
       // The job number sits on the first of its two rows; the second just names the second trade level.
       const left=`<div class="jcell ro">`
         + (ri===0
@@ -307,19 +316,19 @@ function mpGrid(w, editable){
             : "")
         + `<span class="tc-cls ${c}">${clsLabel(c)}</span></div>`;
       body+=`<tr class="r-${c}${ri===0?" jstart":""}"><td class="tcol">${left}</td>`;
-      for(let i=0;i<21;i++){ const v=days[i];
+      cols.forEach(i=>{ const v=days[i];
         body+= editable
           ? `<td class="day w${Math.floor(i/7)+1}"><input inputmode="numeric" maxlength="2" data-mp="${esc(job)}|${c}|${i}" value="${v||""}"></td>`
-          : `<td class="day w${Math.floor(i/7)+1}">${v||""}</td>`; }
+          : `<td class="day w${Math.floor(i/7)+1}">${v||""}</td>`; });
       body+=`<td class="men num">${men||""}</td></tr>`;
     });
   });
   const tot=new Array(21).fill(0); (w.tasks||[]).forEach(t=>{ const d=taskDays(t); for(let i=0;i<21;i++) tot[i]+=d[i]; });
   let totrow=`<tr class="totr"><td class="tcol">TOTAL / day</td>`;
-  for(let i=0;i<21;i++) totrow+=`<td class="day num w${Math.floor(i/7)+1}">${tot[i]||""}</td>`;
-  totrow+=`<td class="men num">${tot.reduce((a,b)=>a+b,0)||""}</td></tr>`;
-  const empty = `<tr><td class="tcol">${editable?"No jobs yet — tap the button below.":"No jobs."}</td><td colspan="22"></td></tr>`;
-  return `<div class="la-grid"><table class="la-mp"><thead>${head}</thead><tbody>${body||empty}${totrow}</tbody></table></div>`;
+  cols.forEach(i=>{ totrow+=`<td class="day num w${Math.floor(i/7)+1}">${tot[i]||""}</td>`; });
+  totrow+=`<td class="men num">${cols.reduce((a,i)=>a+tot[i],0)||""}</td></tr>`;
+  const empty = `<tr><td class="tcol">${editable?"No jobs yet — tap the button below.":"No jobs."}</td><td colspan="${cols.length+1}"></td></tr>`;
+  return `<div class="la-grid"><table class="la-mp${wk==null?"":" one"}"><thead>${head}</thead><tbody>${body||empty}${totrow}</tbody></table></div>`;
 }
 /* Picking a job: every job the site already knows about, as one big button each. Typing is the
    fallback for a job the site has never seen, not the way in. */
@@ -375,11 +384,15 @@ const tasksForDay=(list,i)=>list.filter(t=>i>=t.start && i<t.start+t.span);
    not enough to read a job number or a sentence — so the days run down the page instead, each one
    wide enough for its date, its head count, its job numbers and the work spelled out in full.
    Scrolling costs nothing; squinting does. Tap a day to add or read what is happening. */
-function dayCalendar(w, editable){
+/* `only` limits the list to one week, which is how the foreman fills it in; leave it out for all
+   three weeks at once, which is how management reads it. */
+function dayCalendar(w, editable, only){
   const crew=dayCrewTotals(w), badges=dayJobBadges(w), dtasks=getDayTasks(w), todayIso=isoD(new Date());
-  let h=`<div class="la-days">`;
+  let h=`<div class="la-days${only!=null?" one":""}">`;
   for(let wk=0;wk<3;wk++){
-    h+=`<section class="dcol w${wk+1}"><div class="dwk">Week ${wk+1} · ${esc(weekRangeLabel(weekStartN(wk)))}</div>`;
+    if(only!=null && wk!==only) continue;
+    h+=`<section class="dcol w${wk+1}">`
+      +(only!=null?"":`<div class="dwk">Week ${wk+1} · ${esc(weekRangeLabel(weekStartN(wk)))}</div>`);
     for(let d=0;d<7;d++){ const i=wk*7+d, c=crew[i]||0, iso=dayIso(i);
       const dts=tasksForDay(dtasks,i), jb=badges[i];
       const quiet=!c && !dts.length;
@@ -443,12 +456,95 @@ function pmSection(w){
     ${peopleDatalist()}
     ${jobs.map(num=>`<div class="la-pmrow"><span class="pm-job">${esc(num)}</span><input class="la-in pm-in" list="laPeopleList" data-pmjob="${esc(num)}" value="${esc((pmsForJob(num)||[]).join(", "))}" placeholder="PM name(s)"></div>`).join("")}</div>`;
 }
-function reqBoxes(w, editable){
-  const r=w.reqs||{};
+/* What a foreman needs is asked week by week — what you're waiting on in week 1 is rarely what you
+   are waiting on in week 3. Sheets written before this held one flat set; those read as week 1. */
+function reqsFor(w, wk){
+  const a=Array.isArray(w.weekReqs)?w.weekReqs:[];
+  if(a[wk]) return a[wk];
+  if(wk===0 && w.reqs && Object.keys(w.reqs).length) return w.reqs;
+  return {};
+}
+function setReq(w, wk, key, val){
+  const a=[0,1,2].map(n=>({...reqsFor(w,n)}));
+  a[wk][key]=val; w.weekReqs=a; w.reqs=a[0];   // reqs stays week 1 so older readers still see it
+}
+const reqsFilled = (w,wk) => REQS.filter(([k])=>(reqsFor(w,wk)[k]||"").trim()).length;
+function reqBoxes(w, editable, wk){
+  const r=reqsFor(w,wk||0);
   return `<div class="la-reqs">`+REQS.map(([k,lab])=>`<div class="la-field"><label>${lab}</label>`
-    +(editable?`<textarea class="la-ta" data-req="${k}" placeholder="—">${esc(r[k]||"")}</textarea>`:`<div class="la-ro">${esc(r[k]||"—")}</div>`)
+    +(editable?`<textarea class="la-ta" data-req="${k}" data-reqwk="${wk||0}" placeholder="—">${esc(r[k]||"")}</textarea>`
+              :`<div class="la-ro">${esc(r[k]||"—")}</div>`)
     +`</div>`).join("")+`</div>`;
 }
+
+/* How many of a week's three steps the foreman has signed off with Continue: 0 means none yet, so
+   only step 1 is showing; 3 means the week is finished. A sheet already marked finished counts as
+   done throughout, so nobody is sent back round it. */
+function stepsFor(w){
+  if(w.dateCompleted) return [3,3,3];
+  const a=Array.isArray(w.steps)?w.steps:[];
+  return [0,1,2].map(n=>Math.max(0,Math.min(3,a[n]|0)));
+}
+const weekDone  = (w,wk) => stepsFor(w)[wk]>=3;
+const allWeeksDone = w => stepsFor(w).every(n=>n>=3);
+function setStep(w, wk, n){
+  const a=stepsFor(w); if(a[wk]>=n) return false;
+  a[wk]=n; w.steps=a; return true;
+}
+/* ---------------- the foreman's three weeks, one at a time ---------------- */
+let OPEN_WEEK=null;          // which week is dropped down; nothing is open when the page is opened
+const STEP_TITLE=[["How many people on each job","Pick a job, then put the number of men you need under each day."],
+                  ["What is happening each day","Tap a day to say what is happening."],
+                  ["Anything you need","Fill in anything you are waiting on. Leave a box blank if it doesn't apply."]];
+function weeksLeftLabel(w){
+  const left=stepsFor(w).map((n,i)=>n>=3?null:i+1).filter(Boolean);
+  if(!left.length) return "";
+  return left.length===1 ? `Week ${left[0]} still has to be finished.`
+                         : `Weeks ${left.slice(0,-1).join(", ")} and ${left[left.length-1]} still have to be finished.`;
+}
+function weekStatus(w,wk){
+  const n=stepsFor(w)[wk];
+  if(n>=3) return "Done";
+  if(n===0 && OPEN_WEEK!==wk) return "Not started";
+  return `On step ${n+1} of 3`;
+}
+function stepCard(w, wk, s){
+  const done=stepsFor(w)[wk]>s;            // already signed off: stays open and editable
+  const [title,sub]=STEP_TITLE[s];
+  const rows=(w.tasks||[]).length;
+  let inner="";
+  if(s===0) inner=mpGrid(w,true,wk)
+    +`<button class="la-btn ${rows?"soft":""} wide" id="laAddRow" style="margin-top:10px">${rows?"+ Add another job":"+ Add your first job"}</button>`;
+  else if(s===1) inner=dayCalendar(w,true,wk);
+  else inner=reqBoxes(w,true,wk);
+  const cont=done ? "" :
+    `<button class="la-btn wide" data-lastep="${wk}|${s+1}" style="margin-top:12px">${s===2?`Finish week ${wk+1}`:"Continue"}</button>`;
+  return `<div class="la-card${s===0?" gridcard":""} stepcard${done?" stepdone":""}">
+    <div class="la-step">Step ${s+1}${done?" · done":""}</div>
+    <div class="la-h">${esc(title)}</div>
+    <div class="la-sub">${esc(sub)}</div>
+    ${inner}${cont}</div>`;
+}
+function weekAccordion(w){
+  const steps=stepsFor(w);
+  let h=`<div class="la-sub wk-intro">Fill in one week at a time. All three have to be finished.</div>`;
+  for(let wk=0;wk<3;wk++){
+    const open=OPEN_WEEK===wk, done=steps[wk]>=3;
+    h+=`<section class="wk-acc${open?" open":""}${done?" done":""}">
+      <button class="wk-head" data-lawk="${wk}">
+        <span class="wk-n">Week ${wk+1}</span>
+        <span class="wk-when">${esc(weekRangeLabel(weekStartN(wk)))}</span>
+        <span class="wk-state">${esc(weekStatus(w,wk))}</span>
+        <span class="wk-caret">${open?"▾":"▸"}</span>
+      </button>`;
+    if(open){ h+=`<div class="wk-body">`;
+      for(let s=0;s<=Math.min(2,steps[wk]);s++) h+=stepCard(w,wk,s);
+      h+=`</div>`; }
+    h+=`</section>`;
+  }
+  return h;
+}
+
 function renderSheet(w, opts){
   opts=opts||{}; SHEET_DOC_ID=w.id||null; SHEET_FALLBACK=w; const editable=!!opts.editable;
   const own=!!opts.own;
@@ -465,35 +561,41 @@ function renderSheet(w, opts){
       <div><label>Date completed</label><b>${esc(w.dateCompleted||"—")}</b></div>
     </div></div>`;
 
-  /* The two things a foreman actually has to do, numbered so it is obvious there are only two. */
-  h+=`<div class="la-card gridcard">${own?`<div class="la-step">Step 1</div>`:""}
-    <div class="la-h">How many people on each job</div>
-    <div class="la-sub">${editable?"Pick a job, then put the number of men you need under each day.":"Men needed on each job, each day."}</div>
-    ${mpGrid(w,editable)}
-    ${editable?`<button class="la-btn ${rows?"soft":""} wide" id="laAddRow" style="margin-top:10px">${rows?"+ Add another job":"+ Add your first job"}</button>`:""}</div>`;
-
-  h+=`<div class="la-card">${own?`<div class="la-step">Step 2</div>`:""}
-    <div class="la-h">What is happening each day</div>
-    <div class="la-sub">${editable?"Tap a day to write what is happening.":"Tap a day to read what is planned."}</div>
-    ${dayCalendar(w,editable)}</div>`;
-
-  /* Everything else is set-and-forget, so it stays folded away until it is wanted. */
-  if(own){
-    const pmCount=[...new Set((w.tasks||[]).map(t=>t.job).filter(Boolean))].filter(n=>pmsForJob(n).length).length;
-    const jobCount=[...new Set((w.tasks||[]).map(t=>t.job).filter(Boolean))].length;
-    if(jobCount) h+=collapsible("pm",`Project managers — ${pmCount?`${pmCount} of ${jobCount} filled in`:"none yet"}`, pmSection(w));
-    const filled=REQS.filter(([k])=>((w.reqs||{})[k]||"").trim()).length;
-    h+=collapsible("reqs",`Anything you need — ${filled?`${filled} filled in`:"nothing yet"}`,
-      `<div class="la-card">${reqBoxes(w,editable)}</div>`);
-  } else {
+  /* A foreman fills his own sheet in one week at a time, three steps to a week, each step opening
+     only once the one before it is signed off. Management reads the whole thing laid out flat. */
+  if(own && editable){
+    h+=weekAccordion(w);
+    // Who the PM is on each job is set once and rarely changes, so it stays folded away down here
+    // rather than taking a step of its own.
+    const jobNums=[...new Set((w.tasks||[]).map(t=>t.job).filter(Boolean))];
+    if(jobNums.length){
+      const pmCount=jobNums.filter(n=>pmsForJob(n).length).length;
+      h+=collapsible("pm",`Project managers — ${pmCount?`${pmCount} of ${jobNums.length} filled in`:"none yet"}`, pmSection(w));
+    }
+  }else{
+    h+=`<div class="la-card gridcard">
+      <div class="la-h">How many people on each job</div>
+      <div class="la-sub">Men needed on each job, each day.</div>
+      ${mpGrid(w,editable)}
+      ${editable?`<button class="la-btn ${rows?"soft":""} wide" id="laAddRow" style="margin-top:10px">${rows?"+ Add another job":"+ Add your first job"}</button>`:""}</div>`;
+    h+=`<div class="la-card">
+      <div class="la-h">What is happening each day</div>
+      <div class="la-sub">${editable?"Tap a day to write what is happening.":"Tap a day to read what is planned."}</div>
+      ${dayCalendar(w,editable)}</div>`;
     if(editable) h+=pmSection(w);
-    h+=`<div class="la-card"><div class="la-h">Anything you need</div>${reqBoxes(w,editable)}</div>`;
+    for(let wk=0;wk<3;wk++)
+      h+=`<div class="la-card"><div class="la-h">Anything you need — week ${wk+1}</div>
+        <div class="la-sub">${esc(weekRangeLabel(weekStartN(wk)))}</div>${reqBoxes(w,editable,wk)}</div>`;
   }
 
+  const blocked = own && editable && !w.dateCompleted && !allWeeksDone(w);
   h+=`<div class="la-card la-finish">
     ${editable?(w.dateCompleted
       ? `<div class="la-done">Finished ${esc(w.dateCompleted)}<button class="mini" id="laUndone">undo</button></div>`
-      : `<button class="la-btn wide" id="laMarkDone">I'm finished for this week</button>`):""}
+      : blocked
+        ? `<div class="la-sub" style="margin-bottom:8px">${esc(weeksLeftLabel(w))}</div>
+           <button class="la-btn wide" id="laMarkDone" disabled>I'm finished with all 3 weeks</button>`
+        : `<button class="la-btn wide" id="laMarkDone">I'm finished with all 3 weeks</button>`):""}
     <button class="la-btn wide soft" id="laExportMine">Save as a PDF</button></div>`;
 
   $("laMain").innerHTML=h;
@@ -527,7 +629,8 @@ function renderHistory(){
   let h=`<div class="la-card"><div class="la-h">Previous Weeks</div>
     <select class="la-sel" id="laHistPick">${weeks.map(x=>`<option value="${x.weekStart}" ${x.weekStart===sel?"selected":""}>Week of ${esc(weekRangeLabel(x.weekStart))}</option>`).join("")}</select></div>`;
   h+=`<div class="la-card"><div class="la-h">Tasks & Manpower</div>${mpGrid(w,false)}</div>`;
-  h+=`<div class="la-card"><div class="la-h">Requirements & Notes</div>${reqBoxes(w,false)}</div>`;
+  for(let wk=0;wk<3;wk++)
+    h+=`<div class="la-card"><div class="la-h">Anything you need — week ${wk+1}</div>${reqBoxes(w,false,wk)}</div>`;
   $("laMain").innerHTML=h;
   $("laHistPick").onchange=()=>{ histWeek=$("laHistPick").value; renderHistory(); };
 }
@@ -771,6 +874,22 @@ document.addEventListener("click", e=>{
 
   const col=e.target.closest("[data-lacollap]"); if(col){ const k=col.dataset.lacollap; if(OPEN.has(k)) OPEN.delete(k); else OPEN.add(k); render(); return; }
 
+  // Dropping a week down, and the Continue that opens the next step inside it.
+  const wkh=e.target.closest("[data-lawk]"); if(wkh){ const n=+wkh.dataset.lawk;
+    OPEN_WEEK = (OPEN_WEEK===n) ? null : n; render(); return; }
+  const st=e.target.closest("[data-lastep]"); if(st){ const [wk,n]=st.dataset.lastep.split("|").map(Number);
+    const d=sheetDoc(); if(!d) return;
+    setStep(d,wk,n);
+    if(n>=3){ // week signed off — fold it away and drop the next unfinished one down
+      const next=[0,1,2].find(k=>k!==wk && stepsFor(d)[k]<3);
+      OPEN_WEEK = (next==null) ? null : next;
+      toast(allWeeksDone(d)?"All three weeks are done":`Week ${wk+1} is done`);
+    }
+    writeWeek(d);
+    render();
+    const body=document.querySelector(".wk-acc.open"); if(body) body.scrollIntoView({block:"start"});
+    return; }
+
   // favorites (pin to top) — handle before the open handlers so the star doesn't also open the row
   const ff=e.target.closest("[data-lafavforeman]"); if(ff){ e.stopPropagation(); toggleFav("laFavForemen", ff.dataset.lafavforeman); return; }
   const fj=e.target.closest("[data-lafavjob]"); if(fj){ e.stopPropagation(); toggleFav("laFavJobs", fj.dataset.lafavjob); return; }
@@ -803,7 +922,8 @@ document.addEventListener("change", e=>{
     if(!t){ t={id:rid(),job,cls,text:"",days:new Array(21).fill(0)}; w.tasks=(w.tasks||[]).concat(t); }
     t.cls=cls; const days=taskDays(t); days[+di]=Math.max(0,Math.min(99,Number(mp.value)||0));
     t.days=days; mp.value=days[+di]||""; writeWeek(w); return; }
-  const rq=e.target.closest("[data-req]"); if(rq){ const w=sheetDoc(); if(!w) return; w.reqs={...(w.reqs||{})}; w.reqs[rq.dataset.req]=rq.value; writeWeek(w); return; }
+  const rq=e.target.closest("[data-req]"); if(rq){ const w=sheetDoc(); if(!w) return;
+    setReq(w, Math.max(0,Math.min(2,+(rq.dataset.reqwk||0))), rq.dataset.req, rq.value); writeWeek(w); return; }
   // Foreman types the PM name(s) for a job — stored on the shared job record.
   const pm=e.target.closest("[data-pmjob]"); if(pm){ const num=pm.dataset.pmjob; const names=pm.value.split(",").map(s=>s.trim()).filter(Boolean);
     const ex=LA_JOBS.find(j=>j.jobNumber===num);
@@ -883,13 +1003,19 @@ function exportSheetPdf(docId){
     y+=6;
   }
   // requirement boxes
-  d.setFontSize(8);
-  REQS.forEach(([k,lab])=>{ if(y>PH-40){ d.addPage(); y=M; }
-    d.setFont("helvetica","bold").text(lab+":", M, y);
-    const body=(w.reqs&&w.reqs[k])?w.reqs[k]:"—";
-    const lines=d.splitTextToSize(body, PW-M*2-10); d.setFont("helvetica","normal");
-    d.text(lines, M+10, y+11); y+=11+lines.length*10+6;
-  });
+  for(let wk=0;wk<3;wk++){
+    const r=reqsFor(w,wk); if(!REQS.some(([k])=>(r[k]||"").trim())) continue;
+    if(y>PH-50){ d.addPage(); y=M; }
+    d.setFont("helvetica","bold").setFontSize(9).text(`Anything you need — week ${wk+1} (${weekRangeLabel(weekStartN(wk))})`, M, y);
+    y+=13; d.setFontSize(8);
+    REQS.forEach(([k,lab])=>{ if(!(r[k]||"").trim()) return;
+      if(y>PH-40){ d.addPage(); y=M; }
+      d.setFont("helvetica","bold").text(lab+":", M+8, y);
+      const lines=d.splitTextToSize(r[k], PW-M*2-18); d.setFont("helvetica","normal");
+      d.text(lines, M+18, y+11); y+=11+lines.length*10+6;
+    });
+    y+=4;
+  }
   d.save(`Lookahead_${String(w.foremanName||"").replace(/[^A-Za-z0-9]+/g,"-")||"foreman"}_${CUR_WEEK}.pdf`);
 }
 
