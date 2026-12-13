@@ -72,7 +72,15 @@ const personId=(f,l)=>{ const s=nameNorm(f,l).replace(/ /g,"-"); return "p-"+(s|
 function isoD(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 function mondayOf(d){ const x=new Date(d); const off=(x.getDay()+6)%7; x.setDate(x.getDate()-off); x.setHours(0,0,0,0); return x; }
 function addDays(iso,n){ const d=new Date(iso+"T00:00:00"); d.setDate(d.getDate()+n); return isoD(d); }
-const CUR_WEEK = isoD(mondayOf(new Date()));
+/* This week's Monday. NOT a const: a phone can keep this page open for weeks, and if we never
+   recomputed it the sheet would stay stuck on whatever week the page was first opened in. */
+let CUR_WEEK = isoD(mondayOf(new Date()));
+function checkWeekRollover(){
+  const now=isoD(mondayOf(new Date()));
+  if(now===CUR_WEEK) return;
+  CUR_WEEK=now; histWeek=null; SHEET_DOC_ID=null; SHEET_FALLBACK=null;
+  ensureCurrentWeek(); render();
+}
 const weekStartN = n => addDays(CUR_WEEK, n*7);                 // n = 0,1,2
 const dayIso = i => addDays(CUR_WEEK, i);                       // i = 0..20
 function weekRangeLabel(monIso){ const m=new Date(monIso+"T00:00:00"), s=new Date(m); s.setDate(s.getDate()+6);
@@ -223,8 +231,9 @@ async function ensureCurrentWeek(){
   ensuringWeek=true;
   const prior=priorWeekFor(USER.id, CUR_WEEK);
   let tasks=[], reqs={}, dayTasks=[];
-  if(prior){
-    // Roll the grid forward one week: each task's days shift left by 7; keep tasks with work left.
+  if(prior && prior.weekStart===addDays(CUR_WEEK,-7)){
+    // Last week ran straight into this one: roll the grid forward a week. Each task's days shift
+    // left by 7, and tasks with nothing left to do drop off.
     tasks=(prior.tasks||[]).map(t=>{ const d=taskDays(t), nd=new Array(21).fill(0);
       for(let i=0;i<14;i++) nd[i]=d[i+7]; return {id:rid(),job:t.job,cls:rowCls(t),text:t.text,days:nd}; })
       .filter(t=>t.days.some(n=>n>0));
@@ -234,6 +243,13 @@ async function ensureCurrentWeek(){
       if(start+span<=0) return null;                 // entirely in the past now
       const ns=Math.max(0,start); return {id:rid(), text:t.text, men:t.men||0, job:t.job||"", start:ns, span:Math.min(span-(ns-start),21-ns)}; })
       .filter(Boolean);
+  }else if(prior){
+    // The last sheet is older than last week, so its numbers and notes say nothing about now —
+    // carrying them forward is what made an old sheet come back looking like this week. Keep only
+    // the jobs, with every day blank, so the foreman doesn't have to pick them all again.
+    const seen=new Set();
+    (prior.tasks||[]).forEach(t=>{ const job=(t.job||"").trim(); if(!job||seen.has(job)) return;
+      seen.add(job); tasks=tasks.concat(newJobRows(job)); });
   }
   const rec={ foremanId:USER.id, foremanName:(USER.first+" "+USER.last).trim(), trade:myTrade(),
     weekStart:CUR_WEEK, tasks, reqs, dayTasks, dateCompleted:"", updatedAt:serverTimestamp() };
@@ -654,70 +670,85 @@ function openModal(title, bodyHTML, after){ $("laModalTitle").textContent=title;
 function closeModal(){ $("laModal").classList.remove("show"); document.body.style.overflow=""; }
 const DAY_FULL=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const dayLabel=i=>DAY_FULL[i%7]+" "+dayDM(i);
-let DT_EDIT=null;   // id of the day-task being edited in the modal, or null for "add new"
-// Add/edit the tasks on one calendar day. A task can be just that day or carried across several.
-function dayTaskModal(i){ DT_EDIT=null; openModal("Tasks — "+dayLabel(i), `<div id="dtWrap"></div>`, ()=>fillDayTaskModal(i)); }
+/* The tasks on one calendar day. Every task is its own card and is edited right where it sits —
+   tapping one never swaps the screen for a separate edit form — and a blank card is always waiting
+   at the bottom, so putting three or four crews on one day is just filling in the next card. */
+function dayTaskModal(i){ openModal("Tasks — "+dayLabel(i), `<div id="dtWrap"></div>`, ()=>fillDayTaskModal(i)); }
+
+const DT_MEN_MAX=30;
+const dtMenOpts = sel => `<option value="0"${!sel?" selected":""}>—</option>`
+  + Array.from({length:DT_MEN_MAX},(_,k)=>k+1).map(n=>`<option value="${n}"${n===sel?" selected":""}>${n}</option>`).join("");
+const dtSpanOpts = (maxSpan,sel) => Array.from({length:maxSpan},(_,k)=>k+1)
+  .map(n=>`<option value="${n}"${n===sel?" selected":""}>${n===1?"1 day":n+" days"}</option>`).join("");
+function dtTallyHTML(sp){
+  if(!sp.asked) return "";
+  return `<div class="dt-tally${sp.spare<0?" over":""}">${sp.asked} men asked for this day · ${sp.onTasks} on a task`
+    +`${sp.spare>0?` · ${sp.spare} still free`:""}${sp.spare<0?` · ${-sp.spare} more than you asked for`:""}</div>`;
+}
+function dtCard(t, i, jobs, isNew){
+  const start=isNew?i:t.start, maxSpan=21-start;
+  const jobSel=jobs.length>1
+    ? `<label class="dt-f wide"><span>Job</span><select class="la-sel" data-f="job"><option value=""${!t.job?" selected":""}>—</option>`
+      +jobs.map(j=>`<option value="${esc(j)}"${j===t.job?" selected":""}>${esc(j)}</option>`).join("")+`</select></label>`
+    : "";
+  return `<div class="dt-card${isNew?" new":""}" data-dtcard="${esc(isNew?"":t.id)}">
+    ${(!isNew&&t.start<i)?`<div class="dt-from">Carries on from ${esc(dayDM(t.start))}</div>`:""}
+    <input class="la-in dt-text" data-f="text" placeholder="What are they doing?" value="${esc(t.text||"")}">
+    <div class="dt-fields">
+      <label class="dt-f tight"><span>Men</span><select class="la-sel" data-f="men">${dtMenOpts(t.men||0)}</select></label>
+      ${jobSel}
+      <label class="dt-f"><span>Days</span><select class="la-sel" data-f="span">${dtSpanOpts(maxSpan,Math.min(t.span||1,maxSpan))}</select></label>
+    </div>
+    ${isNew ? `<button class="la-btn wide" data-dtadd="1">Add this task</button>`
+            : `<button class="la-btn soft dt-rm" data-dtdel="${esc(t.id)}">Remove</button>`}
+  </div>`;
+}
+function dtCardValues(card, jobs){
+  const g=f=>card.querySelector(`[data-f="${f}"]`), jobEl=g("job");
+  return { text:g("text").value.trim(),
+    men:Math.max(0,Math.min(99,Number(g("men").value)||0)),
+    job:jobs.length===1?jobs[0]:(jobEl?jobEl.value:""),
+    span:Math.max(1,Number(g("span").value)||1) };
+}
 function fillDayTaskModal(i){
   const w=sheetDoc(); if(!w){ closeModal(); return; }
   const all=getDayTasks(w), here=tasksForDay(all,i).slice().sort((a,b)=>a.start-b.start);
-  const editing=DT_EDIT?all.find(t=>t.id===DT_EDIT):null;
-  const maxSpan=21-i, curSpan=editing?editing.span:1;
   const jobs=sheetJobs(w).map(j=>j.job).filter(Boolean);
   const sp=daySplit(w,i,all);
-  const curMen=editing?(editing.men||0):0;
-  const curJob=editing?(editing.job||""):(jobs.length===1?jobs[0]:"");
-  const list=here.length?here.map(t=>{
-      const meta=[t.men?`${t.men} ${t.men===1?"man":"men"}`:"", t.job&&jobs.length>1?t.job:"",
-                  t.span>1?`${t.span} days`:"", t.start!==i?`from ${dayDM(t.start)}`:""].filter(Boolean).join(" · ");
-      return `<div class="dt-row"><button class="dt-edit" data-dtedit="${esc(t.id)}">${esc(t.text)}${meta?`<span class="dt-meta">${esc(meta)}</span>`:""}</button><button class="dt-del" data-dtdel="${esc(t.id)}" title="Remove">×</button></div>`;
-    }).join(""):`<div class="dt-empty">No tasks on this day yet.</div>`;
-  const tally=sp.asked
-    ? `<div class="dt-tally${sp.spare<0?" over":""}">${sp.asked} men asked for this day · ${sp.onTasks} on a task`
-      +`${sp.spare>0?` · ${sp.spare} still free`:""}${sp.spare<0?` · ${-sp.spare} more than you asked for`:""}</div>`
-    : "";
-  const spanOpts=Array.from({length:maxSpan},(_,k)=>k+1).map(n=>`<option value="${n}"${n===curSpan?" selected":""}>${n===1?"Just this day":n+" days"}</option>`).join("");
-  // Picking the head count is a tap. The spare men from the grid come first, so the common case
-  // ("put the rest on this") is the first button.
-  const menChoices=[...new Set([sp.spare>0?sp.spare:0,1,2,3,4,5,6,8,10].filter(n=>n>0))].slice(0,8);
-  const menBtns=menChoices.map(n=>`<button type="button" class="dt-men${n===curMen?" on":""}" data-dtmen="${n}">${n}</button>`).join("");
-  const jobBtns=jobs.length>1
-    ? `<label class="dt-lbl" style="margin-top:11px">Which job?</label>
-       <div class="dt-jobs">${jobs.map(j=>`<button type="button" class="dt-job${j===curJob?" on":""}" data-dtjob="${esc(j)}">${esc(j)}</button>`).join("")}</div>`
-    : "";
-  $("dtWrap").innerHTML=`
-    <div class="dt-list">${list}</div>
-    ${tally}
-    <div class="dt-form">
-      <label class="dt-lbl">${editing?"Edit task":"Add a task"}</label>
-      <textarea class="la-ta" id="dtText" placeholder="What's the task? (e.g. Hang duct mains)">${esc(editing?editing.text:"")}</textarea>
-      <label class="dt-lbl" style="margin-top:11px">How many men on it?</label>
-      <div class="dt-menrow">${menBtns}<input class="la-in dt-meninput" id="dtMen" inputmode="numeric" maxlength="2"
-        value="${curMen||""}" placeholder="0"></div>
-      ${jobBtns}
-      <label class="dt-lbl" style="margin-top:11px">How many days?</label>
-      <select class="la-sel" id="dtSpan">${spanOpts}</select>
-      <div class="dt-btns">${editing?`<button class="la-btn soft" id="dtCancel">Cancel</button>`:""}<button class="la-btn wide" id="dtSave">${editing?"Update task":"Add task"}</button></div>
-    </div>`;
-  let pickedJob=curJob;
-  $("dtWrap").querySelectorAll("[data-dtmen]").forEach(b=>b.onclick=()=>{
-    $("dtMen").value=b.dataset.dtmen;
-    $("dtWrap").querySelectorAll("[data-dtmen]").forEach(x=>x.classList.toggle("on",x===b)); });
-  $("dtMen").oninput=()=>$("dtWrap").querySelectorAll("[data-dtmen]").forEach(x=>x.classList.toggle("on",x.dataset.dtmen===$("dtMen").value));
-  $("dtWrap").querySelectorAll("[data-dtjob]").forEach(b=>b.onclick=()=>{ pickedJob=b.dataset.dtjob;
-    $("dtWrap").querySelectorAll("[data-dtjob]").forEach(x=>x.classList.toggle("on",x===b)); });
-  $("dtSave").onclick=()=>{ const text=$("dtText").value.trim(); if(!text){ $("dtText").focus(); return; }
-    const span=Math.max(1,Math.min(maxSpan,Number($("dtSpan").value)||1));
-    const men=Math.max(0,Math.min(99,Number($("dtMen").value)||0));
-    const job=jobs.length===1?jobs[0]:pickedJob;
-    const d=sheetDoc(); if(!d) return; const arr=getDayTasks(d).slice();
-    if(DT_EDIT){ const t=arr.find(x=>x.id===DT_EDIT); if(t){ t.text=text; t.span=Math.min(span,21-t.start); t.men=men; t.job=job; } }
-    else arr.push({id:rid(),text,start:i,span,men,job});
-    d.dayTasks=arr; delete d.dayNotes; writeWeek(d); DT_EDIT=null; fillDayTaskModal(i); render(); };
-  if($("dtCancel")) $("dtCancel").onclick=()=>{ DT_EDIT=null; fillDayTaskModal(i); };
-  $("dtWrap").querySelectorAll("[data-dtedit]").forEach(b=>b.onclick=()=>{ DT_EDIT=b.dataset.dtedit; fillDayTaskModal(i); });
-  $("dtWrap").querySelectorAll("[data-dtdel]").forEach(b=>b.onclick=()=>{ const d=sheetDoc(); if(!d) return;
+  // The blank card starts with the men the grid still has spare, so the common case is one tap.
+  const blank={text:"",men:sp.spare>0?sp.spare:0,job:jobs.length===1?jobs[0]:"",span:1,start:i};
+  $("dtWrap").innerHTML=`<div id="dtTally">${dtTallyHTML(sp)}</div>`
+    +here.map(t=>dtCard(t,i,jobs,false)).join("")
+    +dtCard(blank,i,jobs,true)
+    +`<div class="dt-btns"><button class="la-btn wide soft" data-laclose="1">Done</button></div>`;
+  wireDayTaskModal(i,jobs);
+}
+function wireDayTaskModal(i,jobs){
+  const wrap=$("dtWrap");
+  const refreshTally=()=>{ const d=sheetDoc(), el=$("dtTally"); if(d&&el) el.innerHTML=dtTallyHTML(daySplit(d,i)); };
+  // An existing task saves as it is changed. The modal is NOT rebuilt, so nothing moves under the
+  // foreman's thumb and no card ever turns into a different screen.
+  wrap.querySelectorAll(".dt-card:not(.new)").forEach(card=>{
+    const id=card.dataset.dtcard;
+    const save=()=>{ const d=sheetDoc(); if(!d) return;
+      const arr=getDayTasks(d).slice(), t=arr.find(x=>x.id===id); if(!t) return;
+      const v=dtCardValues(card,jobs);
+      t.text=v.text; t.men=v.men; t.job=v.job; t.span=Math.min(v.span,21-t.start);
+      d.dayTasks=arr; delete d.dayNotes; writeWeek(d); refreshTally(); render(); };
+    card.querySelectorAll("[data-f]").forEach(el=>el.onchange=save);
+  });
+  const nu=wrap.querySelector(".dt-card.new");
+  if(nu) nu.querySelector("[data-dtadd]").onclick=()=>{
+    const v=dtCardValues(nu,jobs);
+    if(!v.text){ nu.querySelector('[data-f="text"]').focus(); return; }
+    const d=sheetDoc(); if(!d) return;
+    d.dayTasks=getDayTasks(d).concat([{id:rid(),text:v.text,start:i,span:Math.min(v.span,21-i),men:v.men,job:v.job}]);
+    delete d.dayNotes; writeWeek(d); fillDayTaskModal(i); render();
+    const nxt=$("dtWrap").querySelector('.dt-card.new [data-f="text"]'); if(nxt) nxt.focus();
+  };
+  wrap.querySelectorAll("[data-dtdel]").forEach(b=>b.onclick=()=>{ const d=sheetDoc(); if(!d) return;
     d.dayTasks=getDayTasks(d).filter(x=>x.id!==b.dataset.dtdel); delete d.dayNotes; writeWeek(d);
-    if(DT_EDIT===b.dataset.dtdel) DT_EDIT=null; fillDayTaskModal(i); render(); });
+    fillDayTaskModal(i); render(); });
 }
 function dayTaskView(i){ const w=sheetDoc(); if(!w) return; const here=tasksForDay(getDayTasks(w),i);
   if(!here.length) return;
@@ -864,4 +895,7 @@ function exportSheetPdf(docId){
 
 /* ---------- boot ---------- */
 render(); startSync();
+// A foreman's phone keeps this page open for days. Catch the new week when it starts.
+setInterval(checkWeekRollover, 60000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) checkWeekRollover(); });
 window.__laDebug={ get people(){return PEOPLE;}, get jobs(){return LA_JOBS;}, get weeks(){return LA_WEEKS;} };
