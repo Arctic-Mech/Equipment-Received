@@ -174,9 +174,35 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.close();
 }
 
+/* --- 3b. Today's jobs sit in foreman folders, shut, each linking to his look-ahead. --- */
+{
+  const {p,errs}=await boot(JAREN);
+  chk(await p.locator(".sv-t tr[data-svjob]").count()===0,
+    "the board's jobs should start folded into the foreman who runs them");
+  const heads=await p.locator(".sv-fold h2").allInnerTexts();
+  chk(heads.includes("Rolly Banks"),`a foreman should head his own folder: ${JSON.stringify(heads)}`);
+  chk(heads.some(t=>/Nobody runs these yet/i.test(t)),"jobs nobody runs need a folder of their own");
+  // Shut, the folder still says how many jobs he has and how many men are with him.
+  const rolly=p.locator(".sv-foldrow").filter({hasText:"Rolly Banks"}).first();
+  const meta=await rolly.innerText();
+  chk(/1 job/.test(meta)&&/5 with him/.test(meta),`a shut folder should carry his numbers: ${JSON.stringify(meta)}`);
+  // His name is a way into his three-week look-ahead.
+  const link=rolly.locator("a.fmlink");
+  chk(await link.count()===1,"a foreman's folder has no link to his look-ahead");
+  chk(/lookahead\.html\?foreman=p-rolly/.test(await link.first().getAttribute("href")||""),
+    `the look-ahead link points somewhere else: ${await link.first().getAttribute("href")}`);
+  // Opening the folder shows his jobs, and only his.
+  await rolly.locator(".sv-fold").click(); await p.waitForTimeout(350);
+  chk(await p.locator('.sv-t tr[data-svjob="25-0150"]').count()===1,"opening the folder did not show his job");
+  chk(await p.locator(".sv-t tr[data-svjob]").count()===1,"opening one foreman should not open the rest");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
 // --- 4. Sending a journeyman off the bench to the foreman fixes the ratio and saves. ---
 {
   const {p,errs}=await boot(JAREN);
+  await jobsTab(p);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
   /* The crew belongs to the foreman who runs the job, not to the job. */
   chk(/Rolly Banks's crew/i.test(await p.locator("#svMain").innerText()),"the job does not show its foreman's crew");
@@ -220,6 +246,10 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
     "the foremen should start folded shut, not with every job already showing");
   chk((await p.locator(".sv-fold").first().innerText()).includes("job"),
     "a shut foreman should still say how many jobs he has");
+  // His name is a way into his three-week look-ahead here too.
+  const rollyRow=p.locator(".sv-foldrow").filter({hasText:"Rolly Banks"}).first();
+  chk(/lookahead\.html\?foreman=p-rolly/.test(await rollyRow.locator("a.fmlink").first().getAttribute("href")||""),
+    "the Jobs tab's foreman folder has no link to his look-ahead");
   const rolly=p.locator(".sv-panel").filter({hasText:"Rolly Banks"}).first();
   await rolly.locator(".sv-fold").click(); await p.waitForTimeout(350);
   // Inside a foreman's block the "Runs it" column is dead weight — his name is the heading.
