@@ -687,7 +687,7 @@ function askPanelHTML(num, have){
     const shortBy = (!dim && r.peak>have) ? r.peak-have : 0;
     return `<tr${dim?` class="dim"`:""}>
       <td><b>${esc(weekRangeLabel(r.monday))}</b>${when?`<span class="askwhen">${when}</span>`:""}</td>
-      <td data-l="Asked for" class="num"><b>${r.peak}</b>${r.mix.jw||r.mix.app?`<span class="askmix">${esc(splitText(r.mix))}</span>`:""}</td>
+      <td data-l="Asked for" class="num"><b>${r.peak}</b>${r.mix.jw||r.mix.app?` <span class="askmix">(${esc(splitText(r.mix))})</span>`:""}</td>
       <td data-l="Foreman">${esc(r.name)}</td>
       <td data-l="Gap">${shortBy?`<span class="chip crit"><i class="dot"></i>${shortBy} short</span>`
         :dim?"":`<span class="muted">covered</span>`}</td></tr>`;
@@ -910,7 +910,7 @@ function renderAsked(){
           const gap=need-have, sp=peakSplit(byFm[name],splitFm[name],m), st=splitText(sp);
           return `<td data-l="${i===0?"This week":i===1?"Next week":"Week after"}">
             <b class="num" style="font-size:16px">${need||"—"}</b>
-            ${need&&st?`<span class="askmix">${esc(st)}</span>`:""}
+            ${need&&st?` <span class="askmix">(${esc(st)})</span>`:""}
             ${need&&gap>0?`<span class="chip crit"><i class="dot"></i>${gap} short</span>`:""}</td>`; }).join("")}
         <td data-l="With him now"><span class="num">${have}</span></td></tr>`;
     });

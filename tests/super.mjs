@@ -288,15 +288,16 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const body=await p.locator("#svMain").innerText();
   chk(/Look-ahead/i.test(body),"the job does not show its look-ahead");
   chk(/This week/i.test(body) && /Next week/i.test(body),"the current and coming weeks are not marked");
-  chk(/\b7\b/.test(body),`this week's biggest day (7) is missing: ${JSON.stringify(body.slice(0,700))}`);
-  chk(/5 JW \+ 2 APP/.test(body),"the trade split the foreman asked for is missing");
+  // The number and the split together, so a stray 7 in a date can never stand in for the real one.
+  chk(/\b7 \(5 JW \+ 2 APP\)/.test(body),
+    `this week's biggest day and its trade split are missing: ${JSON.stringify(body.slice(0,700))}`);
   // 5 are on the job in the seed, so a 7-man day is two short.
   chk(/2 short/i.test(body),"being two men short this week was not flagged");
   // History is folded away: the past is not what has to be staffed.
-  chk(!/\b9\b/.test(body),"a week already gone should not be showing by default");
+  chk(!/\b9 \(9 JW\)/.test(body),"a week already gone should not be showing by default");
   chk(await p.locator('[data-svfold^="ask-"]').count()===1,"no way to look back at the weeks gone by");
   await p.locator('[data-svfold^="ask-"]').click(); await p.waitForTimeout(300);
-  chk(/\b9\b/.test(await p.locator("#svMain").innerText()),"the weeks gone by did not open");
+  chk(/\b9 \(9 JW\)/.test(await p.locator("#svMain").innerText()),"the weeks gone by did not open");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -532,7 +533,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/25-0150/.test(body),"the job the foreman asked about is missing");
   chk(/Rolly Banks/.test(body),"it does not say which foreman asked");
   // the number to plan to is the biggest single day of the week, not the total
-  chk(/\b6\b/.test(body),`week one should show the 6-man day: ${JSON.stringify(body.slice(0,500))}`);
+  chk(/\b6 \(6 JW\)/.test(body),`week one should show the 6-man day: ${JSON.stringify(body.slice(0,500))}`);
   // 5 are on the job in the seed, so a 6-man day is one short and must be called out
   chk(/1 short/i.test(body),"being a man short was not flagged");
   // and the board says it too, without opening the tab

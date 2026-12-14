@@ -107,7 +107,9 @@ h1,h2,h3{margin:0}
 
 /* ---------- a job's look-ahead weeks ---------- */
 .askwhen{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;color:var(--accent)}
-.sv-t .askmix{margin-left:8px}
+/* The trade split sits in brackets after the number it belongs to, so "7 (5 JW + 2 APP)" never
+   reads — or gets copied, or spoken — as "75 JW". */
+.sv-t .askmix{margin-left:0}
 /* the crew is read as a list of names, so the rows stay close together */
 table.sv-t.crewrows td{padding:6px 14px}
 .crewrows .btn.sm{padding:4px 10px;font-size:13.5px}
