@@ -31,6 +31,8 @@ const SEED = {
     t5: { name: "Chris Brown", course: "Ladders", instructor: "Hailey Latherow", date: "2021-02-05", expires: "" },
     t6: { name: "Chris Brown", course: "MEWP", instructor: "Hailey Sorensen", date: "2024-12-05", expires: "2027-12-05" },
     t7: { name: "Andy Lee", course: "Fall Protection", instructor: "Hand Entered", date: "2020-01-01", expires: "2021-01-01", source: "admin-edit" },
+    // Same course as t1, typed differently on the workbook — the picker must treat them as one.
+    t8: { name: "Alex Garcia", course: "forklift ", instructor: "Hailey Latherow", date: "2025-04-02", expires: "" },
   },
   safetyDrugCards: {
     d1: { name: "Ted Carr", tested: "2024-09-09", expires: "2025-03-09" },
@@ -124,11 +126,52 @@ await page.locator("#sfTrainSearch").fill("forklift");
 await page.waitForTimeout(250);
 const hit = await page.locator("#sfTrainList .sf-lname").allInnerTexts();
 console.log("search 'forklift' ->", JSON.stringify(hit));
-chk(hit.length === 1 && hit[0] === "Chris Brown", `course search returned ${JSON.stringify(hit)}`);
+chk(hit.length === 2 && hit.includes("Chris Brown") && hit.includes("Alex Garcia"),
+  `course search returned ${JSON.stringify(hit)}`);
 chk(await page.locator("#sfTrainList .sf-grp.open").count() === 0, "search auto-expanded a row — nothing should open unless clicked");
 chk(await page.locator("#sfTrainList .sf-crs").count() === 0, "search auto-expanded courses");
 await page.locator("#sfTrainSearch").fill("");
 await page.waitForTimeout(200);
+
+// The course picker: options come from the log, and choosing one leaves only the people who
+// hold that training, showing just that course on each of them.
+const opts = await page.locator("#sfTrainCourse option").allInnerTexts();
+console.log("course options:", JSON.stringify(opts));
+chk(opts[0] === "Any training", `first option should be "Any training", got ${JSON.stringify(opts[0])}`);
+chk(opts.some(o => /^Forklift \(2\)$/.test(o.trim())),
+  `"forklift " and "Forklift" did not merge into one option: ${JSON.stringify(opts)}`);
+chk(!opts.some(o => /^forklift/.test(o.trim())), `the lowercase spelling won the label: ${JSON.stringify(opts)}`);
+chk(opts.filter(o => /Forklift/i.test(o)).length === 1, "Forklift listed twice");
+// Options are the courses on the log, once each, in alphabetical order.
+const names = opts.slice(1).map(o => o.replace(/\s*\(\d+\)$/, ""));
+chk(names.length === 7, `expected 7 courses, got ${JSON.stringify(names)}`);
+chk(names.join("|") === [...names].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1).join("|"),
+  `courses not alphabetical: ${JSON.stringify(names)}`);
+
+await page.locator("#sfTrainCourse").selectOption("forklift");
+await page.waitForTimeout(250);
+const fkNames = await page.locator("#sfTrainList .sf-lname").allInnerTexts();
+console.log("filtered to Forklift ->", JSON.stringify(fkNames));
+chk(fkNames.length === 2 && fkNames.includes("Chris Brown") && fkNames.includes("Alex Garcia"),
+  `Forklift filter returned ${JSON.stringify(fkNames)}`);
+chk((await page.locator("#sfTrainList .sf-lcount").allInnerTexts()).every(t => t.trim() === "1"),
+  "a filtered person still counts his other courses");
+await page.locator("#sfTrainList [data-sfperson='Chris Brown']").click();
+await page.waitForTimeout(200);
+const fkCrs = await page.locator("#sfTrainList .sf-grp.open .sf-crs-name").allInnerTexts();
+console.log("Chris Brown courses while filtered:", JSON.stringify(fkCrs));
+chk(fkCrs.length === 1 && /forklift/i.test(fkCrs[0]), `filtered card showed ${JSON.stringify(fkCrs)}`);
+await page.locator("#sfTrainList [data-sfperson='Chris Brown']").click();
+await page.waitForTimeout(150);
+// A course nobody holds says so rather than looking like an empty log.
+await page.locator("#sfTrainCourse").selectOption("respirator fit test");
+await page.waitForTimeout(250);
+chk((await page.locator("#sfTrainList .sf-lname").allInnerTexts()).join("") === "AJ Stansbury",
+  "Respirator Fit Test should leave AJ Stansbury alone on the list");
+// Back to everybody.
+await page.locator("#sfTrainCourse").selectOption("");
+await page.waitForTimeout(250);
+chk(await page.locator("#sfTrainList .sf-grp").count() === 5, "clearing the course did not bring everyone back");
 
 await page.locator("[data-safety='sds']").click();
 await page.waitForTimeout(200);
