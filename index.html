@@ -214,6 +214,10 @@
     </div>
 
     <div class="mj-scrim" id="mjScrim"></div>
+    <!-- The same "last updated" badge Arrivals carries. OUTSIDE #mjSplit on purpose: the split is
+         hidden on the empty and no-match paths, and an empty My Jobs is exactly when you need to
+         know whether today's sheet has landed. -->
+    <div class="auto-import" id="mjImport" style="display:none"></div>
     <!-- Split: pick a job on the left, read the items on the right. With nothing picked the right
          side is every saved job's items in one newest-first list. -->
     <div class="mj-split" id="mjSplit">
@@ -251,6 +255,8 @@
         <input class="sf-search" id="sfTrainSearch" type="search" placeholder="Search name, course, instructor…" autocomplete="off">
       </div>
       <div class="sf-filters" id="sfTrainFilters">
+        <!-- Pick a course to see only the people who hold it. Options come from the log itself. -->
+        <select class="sf-select" id="sfTrainCourse"><option value="">Any training</option></select>
         <button class="sf-chip active" data-trainfilter="all">All</button>
         <button class="sf-chip" data-trainfilter="expiring">Expiring soon</button>
         <button class="sf-chip" data-trainfilter="expired">Expired</button>

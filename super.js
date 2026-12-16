@@ -15,13 +15,21 @@
      suJobs/{jobNumber}  one doc per job: foreman, PM, address, start time,
                          notes, status.
      suCrew/{id}         the roster. Each person carries a classification
-                         (journeyman | apprentice), an optional address, and the
-                         job they are currently assigned to ("" = unassigned).
-                         Assignment lives here so a person can only be on one job.
+                         (foreman | journeyman | apprentice), an optional
+                         address, and the FOREMAN they have been sent to
+                         ("" = on the bench). A foreman instead carries the
+                         jobs he runs.
      suMarks/{id}        a day flag on a job: extra help, less help, or a
                          critical day (shutdown, inspection, pour…).
 
-   Apprentice ratio (enforced and shown on every job):
+   Men are sent to a foreman, not to a job. A foreman often runs more than one
+   job and moves his own men between them day to day, off the site, so the only
+   number the superintendent sets is how many men each foreman has. Jobs still
+   carry everything else about themselves: who runs them, the PM, the address,
+   the days to watch. A worker is with exactly one foreman, so sending him to
+   another takes him off the first — the site asks before it does that.
+
+   Apprentice ratio (checked per foreman, and shown only when it is broken):
      - the first 4 apprentices need 1 journeyman each,
      - every apprentice after that needs 3 more journeymen.
 ============================================================================ */
@@ -181,6 +189,24 @@ function syncForeman(rec){
       j.leadAsk=true; ps.push(saveJob(j)); } });
   return Promise.all(ps);
 }
+/* Sending a man to a foreman. A man is with exactly one foreman, so sending him to a second one
+   takes him off the first — somebody was counting on him this week, so that is asked about before
+   it happens, not afterwards. The man's `fm` is the only thing written: which of the foreman's
+   jobs he stands on is the foreman's own business, settled off the site. */
+function assignToForeman(p, fmName){
+  const had=fmOf(p);
+  const go=()=>{ const rec={...p, fm:fmName, jobs:[]}; delete rec.job;
+    saveCrew(rec).then(render);
+    toast(had ? `${p.name}: off ${had}, now with ${fmName}` : `${p.name} is with ${fmName}`); };
+  if(had && nameKey(had)!==nameKey(fmName)){
+    confirmModal(`Take ${p.name} off ${had}?`,
+      `${p.name} is with ${had} right now. Sending him to ${fmName} pulls him away from ${had}.`,
+      `Yes, send him to ${fmName}`, go);
+  } else go();
+}
+/* Off every foreman — back on the bench, waiting to be sent somewhere. */
+function benchMan(p){ const rec={...p, fm:"", jobs:[]}; delete rec.job;
+  saveCrew(rec).then(render); toast(`${p.name} is on the bench`); }
 function setLeadForeman(num,name){ const j=jobByNum(num); if(!j) return;
   j.foreman=name; j.leadAsk=false; saveJob(j); toast(`${name} runs ${num}`); }
 /* Everyone who could be running this job: the foremen on the crew, plus whoever is named on it
@@ -234,13 +260,74 @@ const jobsOf       = c => Array.isArray(c&&c.jobs) ? c.jobs.filter(Boolean)
 const nameKey      = n => String(n||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const crewByName   = (n,skipId) => activeCrew().find(c=>c.id!==skipId && nameKey(c.name)===nameKey(n));
 const crewOn       = num => activeCrew().filter(c=>jobsOf(c).includes(num));
-const unassigned   = () => activeCrew().filter(c=>!jobsOf(c).length);
+/* Which foreman a man has been sent to. Records written before men were sent to foremen held the
+   job instead; those read as "with whoever runs that job", so nothing has to be re-entered. */
+const fmOf = p => {
+  if(!p || isFm(p)) return "";
+  if(typeof p.fm === "string") return p.fm.trim();
+  const first=jobsOf(p)[0], j=first?jobByNum(first):null;
+  return j ? foremanOf(j) : "";
+};
+/* A foreman's crew: his men, and the foreman himself, because he is a pair of hands too. */
+const crewFor      = name => name ? activeCrew().filter(p=>!isFm(p) && nameKey(fmOf(p))===nameKey(name)) : [];
+const crewWith     = name => { const me=name?activeCrew().filter(p=>isFm(p)&&nameKey(p.name)===nameKey(name)):[];
+  return me.concat(crewFor(name)); };
+const unassigned   = () => activeCrew().filter(c=>!isFm(c) && !fmOf(c));
+/* Every foreman the board knows: the ones on the roster, plus anyone named as running a job. */
+function foremanNames(){
+  const out=[], seen=new Set();
+  const add=n=>{ const k=nameKey(n); if(!n||!k||seen.has(k)) return; seen.add(k); out.push(String(n).trim()); };
+  activeCrew().filter(isFm).forEach(p=>add(p.name));
+  SU_JOBS.forEach(j=>String(foremanOf(j)||"").split(",").forEach(n=>add(n.trim())));
+  return out.sort((a,b)=>a.toLowerCase()<b.toLowerCase()?-1:1);
+}
+const runsJob      = (name,j) => !!name && String(foremanOf(j)||"").split(",").some(n=>nameKey(n)===nameKey(name));
+const jobsRunBy    = name => SU_JOBS.filter(j=>runsJob(name,j)).map(j=>j.id);
+/* Every job a foreman is on: the ones named on him, and the ones naming him. The two can differ
+   while a second foreman has turned up on a job and nobody has said yet who runs it. */
+const fmAllJobs    = name => { const p=activeCrew().find(x=>isFm(x)&&nameKey(x.name)===nameKey(name));
+  return [...new Set([...(p?jobsOf(p):[]), ...jobsRunBy(name)])].sort(); };
+/* A foreman's name opens his three-week look-ahead — the sheet he fills in himself, read only.
+   The board knows foremen by name, so the name is matched to a people record, and failing that to
+   whoever has been writing sheets under it. A foreman with neither is left as plain text. */
+function fmHref(name){
+  const k=nameKey(name); if(!k) return "";
+  const p=PEOPLE.find(x=>nameKey((x.first+" "+x.last).trim())===k);
+  const w=p?null:LA_WEEKS.find(x=>nameKey(x.foremanName||"")===k);
+  const id=p?p.id:(w?w.foremanId:"");
+  return id ? `lookahead.html?foreman=${encodeURIComponent(id)}` : "";
+}
+const fmLink = name => { const h=fmHref(name);
+  return h ? `<a class="fmlink" href="${esc(h)}">${esc(name)}</a>` : esc(name); };
+/* The board and the Jobs tab are both read foreman by foreman, so both group the same way:
+   one block per foreman in name order, with the jobs nobody runs last. */
+function groupByForeman(jobs){
+  const groups=new Map();
+  jobs.forEach(j=>{ const f=foremanOf(j)||""; const k=f?nameKey(f):"";
+    if(!groups.has(k)) groups.set(k,{name:f,jobs:[]});
+    groups.get(k).jobs.push(j); });
+  return [...groups.values()].sort((a,b)=>
+    (!a.name)-(!b.name) || (a.name.toLowerCase()<b.name.toLowerCase()?-1:1));
+}
+/* What a foreman's fold says while it is shut, and the link out to his look-ahead beside it. */
+function fmFoldMeta(g){
+  if(!g.name) return `${g.jobs.length} job${g.jobs.length===1?"":"s"} · nobody sent`;
+  const on=crewWith(g.name).length, r=ratioFmFor(g.name);
+  const people=activeCrew().filter(p=>nameKey(p.name)===nameKey(g.name));
+  return `${g.jobs.length} job${g.jobs.length===1?"":"s"} · ${on} with him`
+    + (people.length?"":` · <span class="muted">not on the roster</span>`)
+    + (on&&!r.ok?` <span class="chip crit"><i class="dot"></i>Over ratio</span>`:"");
+}
+const fmFoldLink = name => { const h=name?fmHref(name):"";
+  return h ? `<a class="fmlink foldlink" href="${esc(h)}">Look-ahead ›</a>` : ""; };
 /* fm / jw / app split, plus jl = journey-level (foremen + journeymen), which is the number the
    apprentice ratio is measured against. */
 const crewCounts   = list => { const fm=list.filter(isFm).length, app=list.filter(isApp).length;
   return { fm, jw:list.length-fm-app, app, jl:list.length-app }; };
-const countsOn     = num => crewCounts(crewOn(num));
-const ratioOn      = num => { const c=countsOn(num); return ratioFor(c.jl,c.app); };
+/* The ratio is a foreman's problem, not a job's: his apprentices work under his journeymen
+   whichever of his jobs they are standing on today. */
+const countsFor    = name => crewCounts(crewWith(name));
+const ratioFmFor   = name => { const c=countsFor(name); return ratioFor(c.jl,c.app); };
 /* the little "1 FM / 3 JW / 2 APP" readout; FM is only shown when there is one */
 const splitHTML    = c => `<span class="split">${c.fm?`${c.fm}<i>FM</i><span class="sep">/</span>`:""}${c.jw}<i>JW</i><span class="sep">/</span>${c.app}<i>APP</i></span>`;
 const clsBadge     = p => `<span class="cls ${clsOf(p)}">${CLS[clsOf(p)].badge}</span>`;
@@ -299,47 +386,48 @@ function wirePicker(inputId){
   };
   inp.oninput=draw; draw();
 }
-/* Putting someone on a job: type the name, and anyone on the roster who matches comes up as a
-   button. Nothing is listed until a letter is typed, so the panel stays short however big the
-   roster gets. A name nobody matches offers to add that person to the roster and this job. */
-function wireAssignPicker(num, avail, onJob){
+/* Sending someone to a foreman: type the name, and anyone on the roster who matches comes up as a
+   button, saying under each one who they are with now. Nothing is listed until a letter is typed,
+   so the panel stays short however big the roster gets. A name nobody matches offers to add that
+   person to the roster and send them straight to this foreman. */
+function wireAssignPicker(fmName, avail, already){
   const inp=$("svAssignIn"), box=$("svAssignInPick"); if(!inp||!box) return;
-  const sub=p=>{ const other=jobsOf(p);
-    return CLS[clsOf(p)].lbl + (other.length?` · on ${other.join(", ")}`:" · bench"); };
+  const sub=p=>{ const with_=fmOf(p);
+    return CLS[clsOf(p)].lbl + (with_?` · with ${with_}`:" · bench"); };
   const draw=()=>{
     const v=inp.value.trim(), q=v.toLowerCase();
     if(!q){ box.innerHTML=""; return; }
     const all=avail.filter(p=>String(p.name||"").toLowerCase().includes(q));
     const hits=all.slice(0,PICK_MAX);
-    // Someone already on this job isn't in `avail`, so say so rather than offer to add them twice.
-    const here=(onJob||[]).filter(p=>String(p.name||"").toLowerCase().includes(q));
+    // Someone already with this foreman isn't in `avail`, so say so rather than offer them twice.
+    const here=(already||[]).filter(p=>String(p.name||"").toLowerCase().includes(q));
     box.innerHTML = hits.map(p=>`<button type="button" class="pick" data-svassign="${esc(p.id)}">${esc(p.name)}`
         +`<span class="pick-sub">${esc(sub(p))}</span></button>`).join("")
       + (hits.length
           ? (all.length>hits.length?`<span class="pick-none">+${all.length-hits.length} more — keep typing to narrow it down.</span>`:"")
           : here.length
-            ? `<span class="pick-none">${esc(here.map(p=>p.name).join(", "))} ${here.length===1?"is":"are"} already on this job.</span>`
-            : `<button type="button" class="pick add" id="svAssignNew">Add "${esc(v)}" to the roster and this job</button>`);
+            ? `<span class="pick-none">${esc(here.map(p=>p.name).join(", "))} ${here.length===1?"is":"are"} already with ${esc(fmName)}.</span>`
+            : `<button type="button" class="pick add" id="svAssignNew">Add "${esc(v)}" to the roster and send to ${esc(fmName)}</button>`);
     /* Don't let the field lose focus before the tap lands: blurring redraws the page. */
     box.querySelectorAll("[data-svassign]").forEach(b=>{ b.onmousedown=e=>e.preventDefault();
       b.onclick=()=>{ const p=avail.find(x=>x.id===b.dataset.svassign); if(!p) return;
         // Empty the box and let go of it: the page can't redraw while a field here has focus.
         inp.value=""; box.innerHTML=""; inp.blur();
-        const rec={...p, jobs:[...new Set([...jobsOf(p),num])]}; delete rec.job;
-        saveCrew(rec).then(()=>syncForeman(rec)).then(render);
-        toast(isFm(rec)?`${p.name} is now foreman on ${num}`:`${p.name} → ${num}`); }; });
+        assignToForeman(p, fmName); }; });
     const add=$("svAssignNew");
     if(add){ add.onmousedown=e=>e.preventDefault();
-      add.onclick=()=>{ inp.value=""; box.innerHTML=""; inp.blur(); crewModal(null,num,v); }; }
+      add.onclick=()=>{ inp.value=""; box.innerHTML=""; inp.blur(); crewModal(null,fmName,v); }; }
   };
   inp.oninput=draw;
 }
-/* A section folded away until it is wanted. State lives in SV_OPEN so a redraw keeps it as it was. */
-function svFold(key, title, meta, innerHTML, openByDefault){
+/* A section folded away until it is wanted. State lives in SV_OPEN so a redraw keeps it as it was.
+   `extra` rides alongside the fold's own button — a real link can't live inside one. */
+function svFold(key, title, meta, innerHTML, openByDefault, extra){
   const open = SV_OPEN.has(key) || (openByDefault && !SV_OPEN.has("!"+key));
-  return `<div class="sv-panel"><button class="sv-fold${open?" open":""}" data-svfold="${esc(key)}">
+  return `<div class="sv-panel"><div class="sv-foldrow${open?" open":""}">
+      <button class="sv-fold" data-svfold="${esc(key)}">
       <h2>${esc(title)}</h2>${meta?`<span class="sv-gmeta">${meta}</span>`:""}
-      <span class="chev">${open?"▾":"▸"}</span></button>${open?innerHTML:""}</div>`;
+      <span class="chev">${open?"▾":"▸"}</span></button>${extra||""}</div>${open?innerHTML:""}</div>`;
 }
 function jobDatalist(){ const nums=[...new Set([...Object.keys(JOBDIR),...SU_JOBS.map(j=>j.id)])].sort();
   return `<datalist id="svJobNums">${nums.map(n=>`<option value="${esc(n)}">${esc(jobNameFor(n))}</option>`).join("")}</datalist>`; }
@@ -412,14 +500,34 @@ function jobAskHistory(num){
 const weekRangeLabel = mon => `${shortDate(mon)} – ${shortDate(addDays(mon,6))}`;
 const ASK_WEEKS = 3;
 const askWeeks = () => Array.from({length:ASK_WEEKS},(_,i)=>addDays(WEEK0,i*7));
-/* Jobs where this week or next week needs more people than are on the job right now. */
+/* What each foreman's look-ahead asks of HIM, day by day: his jobs added together, because the
+   men he is sent are his to move between them. Returns byFm[name][date] and the trade split. */
+function askedByForeman(){
+  const latest=new Map();
+  LA_WEEKS.forEach(w=>{ const cur=latest.get(w.foremanId);
+    if(!cur || String(w.weekStart||"")>String(cur.weekStart||"")) latest.set(w.foremanId,w); });
+  const byFm={}, splitFm={}, jobsFm={};
+  latest.forEach(w=>{ const name=String(w.foremanName||"").trim(); if(!name) return;
+    (w.tasks||[]).forEach(t=>{
+      const job=normJob(t.job||""); if(!job) return;
+      const cls=(t.cls==="app")?"app":"jw", days=Array.isArray(t.days)?t.days:[];
+      for(let i=0;i<21;i++){ const n=Number(days[i])||0; if(!n) continue;
+        const d=addDays(w.weekStart,i);
+        (byFm[name]=byFm[name]||{})[d]=(byFm[name][d]||0)+n;
+        const sp=(splitFm[name]=splitFm[name]||{});
+        (sp[d]=sp[d]||{jw:0,app:0})[cls]+=n;
+        (jobsFm[name]=jobsFm[name]||new Set()).add(job); } }); });
+  return {byFm, splitFm, jobsFm};
+}
+/* Foremen who need more men this week or next than they have been sent. */
 function shortfalls(){
-  const {byJob,splitJob}=askedByJob(); const out=[];
-  Object.keys(byJob).forEach(job=>{
-    const have=crewOn(job).length;
-    for(let w=0;w<2;w++){ const mon=addDays(WEEK0,w*7), need=peakInWeek(byJob[job],mon);
-      if(need>have){ out.push({job,week:w,need,have,short:need-have,
-        mix:splitText(peakSplit(byJob[job],splitJob[job],mon))}); return; } }
+  const {byFm,splitFm,jobsFm}=askedByForeman(); const out=[];
+  Object.keys(byFm).forEach(name=>{
+    const have=crewWith(name).length;
+    for(let w=0;w<2;w++){ const mon=addDays(WEEK0,w*7), need=peakInWeek(byFm[name],mon);
+      if(need>have){ out.push({foreman:name, week:w, need, have, short:need-have,
+        jobs:[...(jobsFm[name]||[])].sort(),
+        mix:splitText(peakSplit(byFm[name],splitFm[name],mon))}); return; } }
   });
   return out.sort((a,b)=>b.short-a.short);
 }
@@ -451,12 +559,13 @@ function render(){
 
 /* ---------------- BOARD ----------------
    Three tiles that are always true, and problem tiles only when there is a problem. The apprentice
-   ratio is almost never an issue, so it is not shown at all unless a job has gone over it. */
+   ratio is almost never an issue, so it is not shown at all unless a foreman has gone over it. */
 function renderBoard(){
   const jobs=sortedJobs().filter(j=>j.status!=="complete");
-  const all=activeCrew();
-  const dep=crewCounts(all.filter(c=>jobsOf(c).length));
-  const over=jobs.filter(j=>!ratioOn(j.id).ok);
+  const dep=crewCounts(activeCrew().filter(c=>isFm(c)?jobsOf(c).length:fmOf(c)));
+  // The ratio belongs to a foreman now — his apprentices work under his journeymen, wherever he
+  // stands them today — so it is checked once per foreman, not once per job.
+  const over=foremanNames().filter(n=>crewWith(n).length && !ratioFmFor(n).ok);
   const noFm=jobs.filter(j=>!foremanOf(j));
   const twoFm=jobs.filter(needsLead);
   const horizon=addDays(TODAY,14);
@@ -466,7 +575,7 @@ function renderBoard(){
   let h=`<div class="sv-stats">
     <div class="sv-stat acc"><div class="k">Jobs running</div><div class="v">${jobs.filter(j=>j.status!=="upcoming").length}</div><div class="m">${jobs.filter(j=>j.status==="upcoming").length} coming up</div></div>
     <div class="sv-stat ok"><div class="k">Out working</div><div class="v">${dep.jl+dep.app}</div><div class="m">${dep.fm} FM · ${dep.jw} JW · ${dep.app} APP</div></div>
-    <div class="sv-stat"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">no job yet</div></div>
+    <div class="sv-stat"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">not with a foreman</div></div>
     ${crit.length?`<div class="sv-stat crit"><div class="k">Days to watch</div><div class="v">${crit.length}</div><div class="m">next 2 weeks</div></div>`:""}
     ${over.length?`<div class="sv-stat crit"><div class="k">Too many apprentices</div><div class="v">${over.length}</div><div class="m">needs more journeymen</div></div>`:""}
   </div>`;
@@ -474,10 +583,10 @@ function renderBoard(){
   // what needs doing right now — empty most days, and that is the point
   const attention=[];
   shortfalls().slice(0,5).forEach(s=>{
-    attention.push(`<div class="markrow" data-svjob="${esc(s.job)}" style="cursor:pointer">
+    attention.push(`<div class="markrow">
       <span class="chip crit"><i class="dot"></i>${s.short} short</span>
-      <span><span class="jobno">${esc(s.job)}</span> <span class="muted">${esc(jobNameFor(s.job))}</span> —
-      the foreman asked for ${s.need}${s.mix?` (${esc(s.mix)})`:""} ${s.week===0?"this week":"next week"}, ${s.have} on it now.</span></div>`); });
+      <span><b>${fmLink(s.foreman)}</b> asked for ${s.need}${s.mix?` (${esc(s.mix)})`:""} ${s.week===0?"this week":"next week"},
+      ${s.have} with him now${s.jobs.length?` — ${esc(s.jobs.join(", "))}`:""}.</span></div>`); });
   noFm.forEach(j=>{
     attention.push(`<div class="markrow" data-svjob="${esc(j.id)}" style="cursor:pointer">
       <span class="chip warn"><i class="dot"></i>Foreman</span>
@@ -487,53 +596,56 @@ function renderBoard(){
       <span class="chip warn"><i class="dot"></i>Who runs it</span>
       <span><span class="jobno">${esc(j.id)}</span> <span class="muted">${esc(jobNameFor(j.id))}</span> —
       ${foremenOn(j.id).length} foremen on this job. Pick the one running it.</span></div>`); });
-  over.forEach(j=>{ const r=ratioOn(j.id);
-    attention.push(`<div class="markrow" data-svjob="${esc(j.id)}" style="cursor:pointer">
+  over.forEach(n=>{ const r=ratioFmFor(n);
+    attention.push(`<div class="markrow">
       <span class="chip crit"><i class="dot"></i>Over ratio</span>
-      <span><span class="jobno">${esc(j.id)}</span> <span class="muted">${esc(jobNameFor(j.id))}</span> —
-      ${r.over} too many apprentices. Needs ${r.needJw} more journeyman${r.needJw===1?"":"men"}.</span></div>`); });
+      <span><b>${fmLink(n)}</b> has ${r.over} too many apprentices. Needs ${r.needJw} more journeyman${r.needJw===1?"":"men"}.</span></div>`); });
   todays.forEach(m=>{ attention.push(`<div class="markrow"><span class="when">Today</span>${markHTML(m,true)}
       <span class="muted">${esc(jobNameFor(m.job))}</span></div>`); });
 
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>Needs you today</h2>${attention.length?`<span class="sub">${attention.length}</span>`:""}</div>
     <div class="sv-pb">${attention.length?attention.join(""):`<div class="sv-empty">Nothing to deal with. Every job has someone running it and nothing is flagged for today.</div>`}</div></div>`;
 
-  // the board itself — job, who runs it, how many people, what is coming
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Jobs</h2><span class="sub">tap one to open it</span></div>
-    <div class="sv-tw"><table class="sv-t stack"><thead><tr>
-      <th>Job</th><th>Runs it</th><th>Crew</th><th>Starts</th><th>Coming up</th>
-    </tr></thead><tbody>`;
-  if(!jobs.length) h+=`<tr><td colspan="5"><div class="sv-empty">No jobs yet. Add one on the Jobs tab.</div></td></tr>`;
-  jobs.forEach(j=>{
-    const c=countsOn(j.id), r=ratioFor(c.jl,c.app), nx=nextMarkFor(j.id), lead=foremanOf(j);
-    h+=`<tr class="row" data-svjob="${esc(j.id)}">
-      <td><div class="jobno">${esc(j.id)}</div><div class="jobnm">${esc(jobNameFor(j.id)||"—")}</div></td>
-      <td data-l="Runs it">${lead?esc(lead):`<span class="chip warn"><i class="dot"></i>Nobody</span>`}</td>
-      <td data-l="Crew">${splitHTML(c)}${r.ok?"":` <span class="chip crit"><i class="dot"></i>Over ratio</span>`}</td>
-      <td data-l="Starts" class="num muted">${j.startTime?esc(prettyTime(j.startTime)):"—"}</td>
-      <td data-l="Coming up">${nx?`<span class="when muted num" style="margin-right:6px">${esc(relDay(nx.date))}</span>${markHTML(nx,false)}`:`<span class="muted">—</span>`}</td>
-    </tr>`;
+  /* The board is read foreman by foreman, so the jobs sit in his folder, shut until he is the one
+     you came for. His crew and his jobs are on the folder itself, so it rarely has to be opened. */
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Jobs</h2>
+      <span class="sub">tap a foreman to see his jobs</span></div>`;
+  if(!jobs.length) h+=`<div class="sv-pb"><div class="sv-empty">No jobs yet. Add one on the Jobs tab.</div></div>`;
+  h+=`</div>`;
+  groupByForeman(jobs).forEach(g=>{
+    const rows=g.jobs.map(j=>{ const nx=nextMarkFor(j.id);
+      return `<tr class="row" data-svjob="${esc(j.id)}">
+        <td><div class="jobno">${esc(j.id)}</div><div class="jobnm">${esc(jobNameFor(j.id)||"—")}</div></td>
+        <td data-l="Starts" class="num muted">${j.startTime?esc(prettyTime(j.startTime)):"—"}</td>
+        <td data-l="Coming up">${nx?`<span class="when muted num" style="margin-right:6px">${esc(relDay(nx.date))}</span>${markHTML(nx,false)}`:`<span class="muted">—</span>`}</td>
+      </tr>`; }).join("");
+    h+=svFold("bfm-"+(g.name?nameKey(g.name):"none"), g.name||"Nobody runs these yet",
+      fmFoldMeta(g),
+      `<div class="sv-tw"><table class="sv-t stack"><thead><tr>
+        <th>Job</th><th>Starts</th><th>Coming up</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      false, fmFoldLink(g.name));
   });
-  h+=`</tbody></table></div></div>`;
   $("svMain").innerHTML=h;
 }
 
 /* ---------------- JOBS ---------------- */
+/* Inside a foreman's block the crew is on the heading, because it is his and not the job's. The
+   flat list has to carry it per row, so there it says whose crew it is. */
 function jobRowHTML(j, withForeman){
-  const c=countsOn(j.id), r=ratioFor(c.jl,c.app);
   const st=(STATUSES.find(s=>s[0]===(j.status||"active"))||STATUSES[0])[1];
+  const lead=foremanOf(j), c=countsFor(lead), r=ratioFor(c.jl,c.app);
   return `<tr class="row" data-svjob="${esc(j.id)}">
     <td><div class="jobno">${esc(j.id)}</div><div class="jobnm">${esc(jobNameFor(j.id)||"—")}</div></td>
     <td data-l="Status"><span class="chip ${j.status==="complete"?"dim":j.status==="upcoming"?"acc":"ok"}"><i class="dot"></i>${st}</span></td>
-    ${withForeman?`<td data-l="Runs it">${foremanOf(j)?esc(foremanOf(j)):`<span class="chip warn"><i class="dot"></i>Nobody</span>`}</td>`:""}
+    ${withForeman?`<td data-l="Runs it">${lead?fmLink(lead):`<span class="chip warn"><i class="dot"></i>Nobody</span>`}</td>
+      <td data-l="His crew">${lead?splitHTML(c):`<span class="muted">—</span>`}${lead&&!r.ok?` <span class="chip crit"><i class="dot"></i>Over ratio</span>`:""}</td>`:""}
     <td data-l="PM">${j.pm?esc(j.pm):`<span class="muted">—</span>`}</td>
-    <td data-l="Crew">${splitHTML(c)}${r.ok?"":` <span class="chip crit"><i class="dot"></i>Over ratio</span>`}</td>
     <td data-l="Address" class="addr">${j.address?esc(j.address):`<span class="muted">—</span>`}</td>
   </tr>`;
 }
 function jobTableHTML(jobs, withForeman){
   return `<div class="sv-tw"><table class="sv-t stack"><thead><tr>
-      <th>Job</th><th>Status</th>${withForeman?"<th>Runs it</th>":""}<th>Project manager</th><th>Crew</th><th>Address</th>
+      <th>Job</th><th>Status</th>${withForeman?"<th>Runs it</th><th>His crew</th>":""}<th>Project manager</th><th>Address</th>
     </tr></thead><tbody>${jobs.map(j=>jobRowHTML(j,withForeman)).join("")}</tbody></table></div>`;
 }
 /* The board is read foreman by foreman — "what is Rolly running" — so that is how it opens. The
@@ -554,21 +666,11 @@ function renderJobList(){
   if(jobGroup!=="foreman"){ h+=jobTableHTML(jobs,true)+`</div>`; $("svMain").innerHTML=h; return; }
   h+=`</div>`;
 
-  // One block per foreman, in name order, with the jobs nobody runs last.
-  const groups=new Map();
-  jobs.forEach(j=>{ const f=foremanOf(j)||""; const k=f?nameKey(f):"";
-    if(!groups.has(k)) groups.set(k,{name:f,jobs:[]});
-    groups.get(k).jobs.push(j); });
-  const ordered=[...groups.values()].sort((a,b)=>
-    (!a.name)-(!b.name) || (a.name.toLowerCase()<b.name.toLowerCase()?-1:1));
-  ordered.forEach(g=>{
-    const people=g.name?activeCrew().filter(p=>nameKey(p.name)===nameKey(g.name)):[];
-    const on=g.jobs.reduce((a,j)=>a+crewOn(j.id).length,0);
-    h+=`<div class="sv-panel"><div class="sv-ph">
-        <h2>${g.name?esc(g.name):"Nobody runs these yet"}</h2>
-        <span class="sv-gmeta">${g.jobs.length} job${g.jobs.length===1?"":"s"} · ${on} on the crew${
-          g.name&&!people.length?` · <span class="muted">not on the roster</span>`:""}</span>
-      </div>${jobTableHTML(g.jobs,false)}</div>`;
+  /* Every foreman starts folded shut. The list of foremen, each with his job count and how many
+     men are with him, is the whole page at a glance; you open the one you came for. */
+  groupByForeman(jobs).forEach(g=>{
+    h+=svFold("fmg-"+(g.name?nameKey(g.name):"none"), g.name||"Nobody runs these yet",
+      fmFoldMeta(g), jobTableHTML(g.jobs,false), false, fmFoldLink(g.name));
   });
   $("svMain").innerHTML=h;
 }
@@ -585,7 +687,7 @@ function askPanelHTML(num, have){
     const shortBy = (!dim && r.peak>have) ? r.peak-have : 0;
     return `<tr${dim?` class="dim"`:""}>
       <td><b>${esc(weekRangeLabel(r.monday))}</b>${when?`<span class="askwhen">${when}</span>`:""}</td>
-      <td data-l="Asked for" class="num"><b>${r.peak}</b>${r.mix.jw||r.mix.app?`<span class="askmix">${esc(splitText(r.mix))}</span>`:""}</td>
+      <td data-l="Asked for" class="num"><b>${r.peak}</b>${r.mix.jw||r.mix.app?` <span class="askmix">(${esc(splitText(r.mix))})</span>`:""}</td>
       <td data-l="Foreman">${esc(r.name)}</td>
       <td data-l="Gap">${shortBy?`<span class="chip crit"><i class="dot"></i>${shortBy} short</span>`
         :dim?"":`<span class="muted">covered</span>`}</td></tr>`;
@@ -594,7 +696,7 @@ function askPanelHTML(num, have){
       <th>Week</th><th>Asked for</th><th>Foreman</th><th>Gap</th></tr></thead>
     <tbody>${list.join("")}</tbody></table></div>`;
   let h=`<div class="sv-panel"><div class="sv-ph"><h2>Look-ahead</h2>
-      <span class="sv-gmeta">biggest day each week · ${have} on the job now</span></div>`;
+      <span class="sv-gmeta">biggest day each week · ${have} with the foreman now</span></div>`;
   h+= now.length ? table(now.map(r=>line(r,false)))
     : `<div class="sv-pb"><div class="sv-empty">Nothing asked for on this job from this week on.</div></div>`;
   h+=`</div>`;
@@ -606,22 +708,25 @@ function askPanelHTML(num, have){
 function renderJobDetail(num){
   const j=jobByNum(num);
   if(!j){ viewJob=null; return renderJobList(); }
-  const crew=crewOn(num).sort((a,b)=>(clsRank(a)-clsRank(b))||(a.name<b.name?-1:1));
-  const c=countsOn(num), r=ratioFor(c.jl,c.app);
-  /* anyone not already on this job can be added to it — people can run or work more than one */
-  const avail=activeCrew().filter(x=>!jobsOf(x).includes(num))
+  const lead=foremanOf(j);
+  /* The crew on this job is the crew with the foreman who runs it: the men are sent to him, and he
+     spreads them over his jobs himself. */
+  const crew=crewWith(lead).sort((a,b)=>(clsRank(a)-clsRank(b))||(a.name<b.name?-1:1));
+  const c=countsFor(lead), r=ratioFor(c.jl,c.app);
+  const crewIds=new Set(crew.map(p=>p.id));
+  const avail=activeCrew().filter(x=>!isFm(x) && !crewIds.has(x.id))
     .sort((a,b)=>(clsRank(a)-clsRank(b))||(a.name<b.name?-1:1));
   const mk=marksOn(num).filter(m=>m.date>=addDays(TODAY,-7));
+  const hisJobs=lead?jobsRunBy(lead):[];
 
   let h=`<button class="sv-back" id="svBack">‹ All jobs</button>`;
-  const lead=foremanOf(j);
   const st=(STATUSES.find(s=>s[0]===(j.status||"active"))||STATUSES[0])[1];
   /* One slim bar instead of a panel: number, project, who runs it, the crew and the status all
      on the line, so the things that change are the ones taking up the room. */
   h+=`<div class="sv-jhead">
       <div class="jh-id"><b>${esc(j.id)}</b><span>${esc(jobNameFor(num)||"no project name")}</span></div>
       <div class="jh-meta">
-        ${lead?`<span class="chip ok"><i class="dot"></i>${esc(lead)} runs it</span>`
+        ${lead?`<span class="chip ok"><i class="dot"></i><span>${fmLink(lead)} runs it</span></span>`
               :`<span class="chip warn"><i class="dot"></i>Nobody runs it yet</span>`}
         ${splitHTML(c)}
         <span class="chip ${j.status==="complete"?"dim":j.status==="upcoming"?"acc":"ok"}"><i class="dot"></i>${st}</span>
@@ -639,29 +744,35 @@ function renderJobDetail(num){
 
   h+=`<div class="sv-cols"><div>`;
 
-  /* --- crew panel --- */
+  /* --- crew panel: the foreman's men, not the job's --- */
   /* The ratio is nearly always fine, so it only speaks up when it isn't. */
-  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Crew</h2>
+  if(!lead){
+    h+=`<div class="sv-panel"><div class="sv-ph"><h2>Crew</h2></div>
+      <div class="sv-pb"><div class="sv-empty">Men are sent to a foreman, not to a job. Say who runs this job in Job details, then you can send him men.</div></div></div>`;
+  }else{
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>${fmLink(lead)}'s crew</h2>
       ${splitHTML(c)}</div>
-    ${r.ok?"":`<div class="sv-pb"><div class="sv-warn">Over ratio by ${r.over}. Add ${r.needJw} more journeyman${r.needJw===1?"":"men"}, or move ${r.over} apprentice${r.over===1?"":"s"} to another job.</div></div>`}
+    <div class="sv-pb" style="padding-bottom:0;font-size:12.5px;color:var(--ink-faint)">These men are with ${esc(lead)}. He splits them over ${hisJobs.length>1?`his ${hisJobs.length} jobs himself (${esc(hisJobs.join(", "))})`:"the job himself"}.</div>
+    ${r.ok?"":`<div class="sv-pb"><div class="sv-warn">Over ratio by ${r.over}. Send ${r.needJw} more journeyman${r.needJw===1?"":"men"}, or move ${r.over} apprentice${r.over===1?"":"s"} to another foreman.</div></div>`}
     <div class="sv-tw"><table class="sv-t stack crewrows"><tbody>`;
-  if(!crew.length) h+=`<tr><td><div class="sv-empty">Nobody assigned to this job yet.</div></td></tr>`;
+  if(!crew.length) h+=`<tr><td><div class="sv-empty">Nobody has been sent to ${esc(lead)} yet.</div></td></tr>`;
   crew.forEach(p=>{
     const runs = isFm(p) && nameKey(p.name)===nameKey(lead);
     h+=`<tr><td style="width:34px">${clsBadge(p)}</td>
       <td><b>${esc(p.name)}</b>${runs?` <span class="chip ok sm"><i class="dot"></i>Runs it</span>`:""}
         ${p.address?`<div class="addr">${esc(p.address)}</div>`:""}</td>
-      <td style="width:92px;text-align:right"><button class="btn ghost sm" data-svunassign="${esc(p.id)}" title="Take off this job">Remove</button></td></tr>`;
+      <td style="width:92px;text-align:right">${runs?"":`<button class="btn ghost sm" data-svunassign="${esc(p.id)}" title="Send back to the bench">Remove</button>`}</td></tr>`;
   });
   h+=`</tbody></table></div>
     <div class="sv-pb" style="border-top:1px solid var(--line-soft)">
-      ${avail.length?`<div class="fld"><label>Put someone on this job</label>
+      ${avail.length?`<div class="fld"><label>Send someone to ${esc(lead)}</label>
         <input class="in" id="svAssignIn" placeholder="Start typing a name" autocomplete="off"
           autocapitalize="words" autocorrect="off" spellcheck="false">
         <div class="pickrow" id="svAssignInPick"></div></div>`
-      :`<div style="font-size:12.5px;color:var(--ink-faint);margin-bottom:10px">Everyone on the roster is already on this job.</div>`}
+      :`<div style="font-size:12.5px;color:var(--ink-faint);margin-bottom:10px">Everyone on the roster is already with ${esc(lead)}.</div>`}
       <div class="acts"><button class="btn ghost sm" id="svNewCrewHere">+ Add someone new</button></div>
     </div></div>`;
+  }
 
   /* --- what the look-aheads have asked for on this job, back and forward --- */
   h+=askPanelHTML(num, crew.length);
@@ -702,8 +813,8 @@ function renderJobDetail(num){
   $("svMain").innerHTML=h;
   if($("svBack")) $("svBack").onclick=()=>{ viewJob=null; render(); };
   wirePicker("jdForeman"); wirePicker("jdPm");
-  wireAssignPicker(num, avail, crew);
-  if($("svNewCrewHere")) $("svNewCrewHere").onclick=()=>crewModal(null,num);
+  if(lead) wireAssignPicker(lead, avail, crew);
+  if($("svNewCrewHere")) $("svNewCrewHere").onclick=()=>crewModal(null,lead||"");
 }
 
 /* ---------------- CREW ---------------- */
@@ -712,24 +823,49 @@ function renderCrew(){
   const t=crewCounts(all);
   let h=`<div class="sv-stats">
     <div class="sv-stat acc"><div class="k">On the roster</div><div class="v">${all.length}</div><div class="m">${t.fm} FM · ${t.jw} JW · ${t.app} APP</div></div>
-    <div class="sv-stat"><div class="k">Unassigned</div><div class="v">${unassigned().length}</div><div class="m">available now</div></div>
+    <div class="sv-stat"><div class="k">On the bench</div><div class="v">${unassigned().length}</div><div class="m">not with a foreman</div></div>
     <div class="sv-stat"><div class="k">Foremen</div><div class="v">${t.fm}</div><div class="m">running jobs</div></div>
     <div class="sv-stat"><div class="k">Journey-level</div><div class="v">${t.jl}</div><div class="m">foremen + journeymen</div></div>
     <div class="sv-stat"><div class="k">Apprentices</div><div class="v">${t.app}</div><div class="m">company-wide</div></div>
   </div>`;
+
+  /* How many men each foreman has. This is the number the superintendent sets — the foreman decides
+     which of his jobs they stand on, off the site, so no job appears here with a count of its own. */
+  const fmen=foremanNames();
+  h+=`<div class="sv-panel"><div class="sv-ph"><h2>Manpower by foreman</h2>
+      <span class="sv-gmeta">tap a name for his 3-week look-ahead</span></div>`;
+  if(!fmen.length){
+    h+=`<div class="sv-pb"><div class="sv-empty">No foremen yet. Add one to the roster, or put a name on a job.</div></div>`;
+  }else{
+    h+=`<div class="sv-tw"><table class="sv-t stack"><thead><tr>
+      <th>Foreman</th><th>With him</th><th>His jobs</th><th></th></tr></thead><tbody>`;
+    fmen.forEach(n=>{
+      const cf=countsFor(n), rf=ratioFor(cf.jl,cf.app), js=fmAllJobs(n);
+      h+=`<tr>
+        <td><b>${fmLink(n)}</b></td>
+        <td data-l="With him"><b class="num" style="font-size:17px">${crewWith(n).length}</b>
+          <div>${splitHTML(cf)}</div></td>
+        <td data-l="His jobs">${js.length?js.map(x=>`<span class="jobno">${esc(x)}</span>`).join(" "):`<span class="muted">none</span>`}</td>
+        <td data-l="" style="width:110px;text-align:right">${rf.ok?"":`<span class="chip crit"><i class="dot"></i>Over ratio</span>`}</td></tr>`;
+    });
+    h+=`</tbody></table></div>`;
+  }
+  h+=`</div>`;
+
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>Crew roster</h2>
       <button class="btn sm" id="svAddCrew">+ Add person</button></div>
     <div class="sv-tw"><table class="sv-t stack"><thead><tr>
-      <th>Class</th><th>Name</th><th>On</th><th>Address</th><th></th>
+      <th>Class</th><th>Name</th><th>With</th><th>Address</th><th></th>
     </tr></thead><tbody>`;
   if(!all.length) h+=`<tr><td colspan="5"><div class="sv-empty">No one on the roster yet. Add your first crew member.</div></td></tr>`;
   all.forEach(p=>{
+    const js=isFm(p)?fmAllJobs(p.name):[], with_=fmOf(p);
     h+=`<tr class="row" data-svcrew="${esc(p.id)}">
       <td style="width:34px">${clsBadge(p)}</td>
       <td><b>${esc(p.name)}</b>${p.notes?`<div class="jobnm">${esc(p.notes)}</div>`:""}</td>
-      <td data-l="On">${jobsOf(p).length
-        ? jobsOf(p).map(n=>`<div><span class="jobno">${esc(n)}</span> <span class="muted">${esc(jobNameFor(n))}</span></div>`).join("")
-        : `<span class="chip warn"><i class="dot"></i>Bench</span>`}</td>
+      <td data-l="With">${isFm(p)
+        ? `<span class="muted">runs ${js.length?esc(js.join(", ")):"no job yet"}</span>`
+        : with_ ? fmLink(with_) : `<span class="chip warn"><i class="dot"></i>Bench</span>`}</td>
       <td data-l="Lives" class="addr">${p.address?esc(p.address):`<span class="muted">—</span>`}</td>
       <td data-l="" style="width:60px;text-align:right"><span class="muted">Edit ›</span></td>
     </tr>`;
@@ -739,43 +875,44 @@ function renderCrew(){
 }
 
 /* ---------------- ASKED FOR ----------------
-   Straight off the foremen's look-aheads: how many people each job needs, week by week, next to
-   how many are on it now. This is the whole point of the page — plan the weeks ahead. */
+   Straight off the foremen's look-aheads: how many men each FOREMAN needs, week by week, next to
+   how many are with him now. His jobs are added together, because the men he is sent are his to
+   move between them. This is the whole point of the page — plan the weeks ahead. */
 function renderAsked(){
-  const {byJob,splitJob,who}=askedByJob();
+  const {byFm,splitFm,jobsFm}=askedByForeman();
   const weeks=askWeeks();
-  const jobs=Object.keys(byJob).sort();
+  const fmen=Object.keys(byFm).sort((a,b)=>a.toLowerCase()<b.toLowerCase()?-1:1);
   const short=shortfalls();
 
   let h="";
   if(short.length){
     h+=`<div class="sv-panel"><div class="sv-ph"><h2>Short of people</h2><span class="sub">${short.length}</span></div>
-      <div class="sv-pb">${short.map(s=>`<div class="markrow" data-svjob="${esc(s.job)}" style="cursor:pointer">
+      <div class="sv-pb">${short.map(s=>`<div class="markrow">
         <span class="chip crit"><i class="dot"></i>${s.short} short</span>
-        <span><span class="jobno">${esc(s.job)}</span> <span class="muted">${esc(jobNameFor(s.job))}</span> —
-        ${s.week===0?"this week":"next week"} needs <b>${s.need}</b>${s.mix?` (${esc(s.mix)})`:""}, ${s.have} on it now.</span></div>`).join("")}</div></div>`;
+        <span><b>${fmLink(s.foreman)}</b> asked for <b>${s.need}</b>${s.mix?` (${esc(s.mix)})`:""} ${s.week===0?"this week":"next week"},
+        ${s.have} with him now${s.jobs.length?` — ${esc(s.jobs.join(", "))}`:""}.</span></div>`).join("")}</div></div>`;
   }
 
   h+=`<div class="sv-panel"><div class="sv-ph"><h2>What the foremen asked for</h2>
       <span class="sub">biggest day of each week</span></div>`;
-  if(!jobs.length){
-    h+=`<div class="sv-pb"><div class="sv-empty">Nothing yet. These numbers come straight off the foremen's look-aheads — they fill in how many people each job needs each day, and it shows up here.</div></div>`;
+  if(!fmen.length){
+    h+=`<div class="sv-pb"><div class="sv-empty">Nothing yet. These numbers come straight off the foremen's look-aheads — they fill in how many people they need each day, and it shows up here.</div></div>`;
   } else {
-    h+=`<div class="sv-tw"><table class="sv-t stack"><thead><tr><th>Job</th>
+    h+=`<div class="sv-tw"><table class="sv-t stack"><thead><tr><th>Foreman</th>
       ${weeks.map((m,i)=>`<th>${i===0?"This week":i===1?"Next week":"Week after"}<div class="muted num" style="font-weight:400">${esc(shortDate(m))}</div></th>`).join("")}
-      <th>On it now</th></tr></thead><tbody>`;
-    jobs.forEach(job=>{
-      const have=crewOn(job).length;
-      h+=`<tr class="row" data-svjob="${esc(job)}">
-        <td><div class="jobno">${esc(job)}</div><div class="jobnm">${esc(jobNameFor(job)||"—")}</div>
-          <div class="addr">asked by ${esc((who[job]||[]).filter(Boolean).join(", ")||"a foreman")}</div></td>
-        ${weeks.map((m,i)=>{ const need=peakInWeek(byJob[job],m);
-          const gap=need-have, sp=peakSplit(byJob[job],splitJob[job],m), st=splitText(sp);
+      <th>With him now</th></tr></thead><tbody>`;
+    fmen.forEach(name=>{
+      const have=crewWith(name).length, js=[...(jobsFm[name]||[])].sort();
+      h+=`<tr>
+        <td><b>${fmLink(name)}</b>
+          <div class="addr">${js.length?esc(js.join(", ")):"no job numbers on the sheet"}</div></td>
+        ${weeks.map((m,i)=>{ const need=peakInWeek(byFm[name],m);
+          const gap=need-have, sp=peakSplit(byFm[name],splitFm[name],m), st=splitText(sp);
           return `<td data-l="${i===0?"This week":i===1?"Next week":"Week after"}">
             <b class="num" style="font-size:16px">${need||"—"}</b>
-            ${need&&st?`<span class="askmix">${esc(st)}</span>`:""}
+            ${need&&st?` <span class="askmix">(${esc(st)})</span>`:""}
             ${need&&gap>0?`<span class="chip crit"><i class="dot"></i>${gap} short</span>`:""}</td>`; }).join("")}
-        <td data-l="On it now"><span class="num">${have}</span></td></tr>`;
+        <td data-l="With him now"><span class="num">${have}</span></td></tr>`;
     });
     h+=`</tbody></table></div>`;
   }
@@ -827,6 +964,14 @@ function renderSchedule(){
 function openModal(title,body,after){ $("svModalTitle").textContent=title; $("svModalBody").innerHTML=body;
   $("svModal").classList.add("show"); document.body.style.overflow="hidden"; if(after) after(); }
 function closeModal(){ $("svModal").classList.remove("show"); document.body.style.overflow=""; }
+/* A yes/no question, asked in the page's own modal so it reads like the rest of the console. */
+function confirmModal(title, msg, okLabel, onOk){
+  openModal(title, `<div class="sv-ask">${esc(msg)}</div>
+    <div class="acts"><button class="btn" id="svOk" style="flex:1">${esc(okLabel)}</button>
+      <button class="btn ghost" data-svclose="1">No, leave it</button></div>`, ()=>{
+    $("svOk").onclick=()=>{ closeModal(); onOk(); };
+  });
+}
 
 /* add a job */
 function jobModal(){
@@ -850,20 +995,28 @@ function jobModal(){
 }
 
 /* add / edit a crew member */
-function crewModal(id, presetJob, presetName){
+function crewModal(id, presetFm, presetName){
   const p = id ? SU_CREW.find(x=>x.id===id) : null;
-  /* One person is one row on the roster, so jobs are a set of toggles rather than one choice:
-     a foreman can run several jobs without being added to the list twice. */
-  const chosen = new Set(p ? jobsOf(p) : (presetJob?[presetJob]:[]));
+  /* A foreman runs jobs, so his are a set of toggles — he can run several without being added to
+     the roster twice. Everybody else is with one foreman, so theirs is a single choice. */
+  const chosen = new Set(p && isFm(p) ? jobsOf(p) : []);
   const allJobs = SU_JOBS.slice().sort((a,b)=>a.id<b.id?-1:1);
   const cls0 = clsOf(p);
+  let fm = p ? fmOf(p) : (presetFm||"");
+  const fmen = foremanNames();
   openModal(p?"Edit crew member":"Add crew member", `
     <div class="fld"><label>Name</label>
       ${pickerHTML("mcName", p?p.name:(presetName||""), "Start typing a name")}</div>
     <div class="fld"><label>Classification</label>
       <div class="seg three" id="mcCls">${Object.keys(CLS).map(k=>
         `<button data-cls="${k}" class="${cls0===k?"on":""}">${CLS[k].lbl}</button>`).join("")}</div></div>
-    <div class="fld"><label>Jobs <span class="muted" style="text-transform:none;letter-spacing:0">(tap to add or remove — one person can be on several)</span></label>
+    <div class="fld" id="mcFmWrap"><label>Who is he with? <span class="muted" style="text-transform:none;letter-spacing:0">(the foreman he works for)</span></label>
+      ${fmen.length?`<div class="pickrow" id="mcFm">${fmen.map(n=>
+          `<button type="button" class="pick${nameKey(n)===nameKey(fm)?" on":""}" data-mcfm="${esc(n)}">${esc(n)}</button>`).join("")}
+          <button type="button" class="pick${fm?"":" on"}" data-mcfm="">Bench</button></div>
+        <div class="pick-none" id="mcFmNote"></div>`
+        :`<div class="pick-none">No foremen yet. Add a foreman first, then you can send men to him.</div>`}</div>
+    <div class="fld" id="mcJobsWrap"><label>Jobs he runs <span class="muted" style="text-transform:none;letter-spacing:0">(tap to add or remove — a foreman can run several)</span></label>
       ${allJobs.length?`<div class="pickrow" id="mcJobs">${allJobs.map(j=>
           `<button type="button" class="pick${chosen.has(j.id)?" on":""}" data-mcjob="${esc(j.id)}">${esc(j.id)}${jobNameFor(j.id)?` · ${esc(jobNameFor(j.id))}`:""}</button>`).join("")}</div>
         <div class="pick-none" id="mcJobsNote"></div>`
@@ -875,38 +1028,62 @@ function crewModal(id, presetJob, presetName){
     <div class="acts"><button class="btn" id="mcSave" style="flex:1">${p?"Save":"Add to roster"}</button>
       ${p?`<button class="btn danger" id="mcDel">Remove</button>`:""}</div>`, ()=>{
     wirePicker("mcName");
-    const note=$("mcJobsNote");
+    const note=$("mcJobsNote"), fnote=$("mcFmNote");
     const drawJobs=()=>{ if(note) note.textContent = chosen.size
-        ? `On ${chosen.size} job${chosen.size===1?"":"s"}: ${[...chosen].join(", ")}`
-        : "Not on a job yet — they'll sit on the bench."; };
+        ? `Runs ${chosen.size} job${chosen.size===1?"":"s"}: ${[...chosen].join(", ")}`
+        : "Not on a job yet."; };
+    const drawFm=()=>{ if(fnote) fnote.textContent = fm
+        ? `With ${fm}. ${fm} decides which of his jobs he works on.`
+        : "On the bench — not with a foreman yet."; };
     if($("mcJobs")) $("mcJobs").querySelectorAll("[data-mcjob]").forEach(b=>b.onclick=()=>{
       const n=b.dataset.mcjob;
       if(chosen.has(n)) chosen.delete(n); else chosen.add(n);
       b.classList.toggle("on",chosen.has(n)); drawJobs(); });
-    drawJobs();
+    if($("mcFm")) $("mcFm").querySelectorAll("[data-mcfm]").forEach(b=>b.onclick=()=>{
+      fm=b.dataset.mcfm;
+      $("mcFm").querySelectorAll("[data-mcfm]").forEach(x=>x.classList.toggle("on",x===b)); drawFm(); });
+    drawJobs(); drawFm();
     let cls = cls0;
+    // A foreman runs jobs; everyone else is with a foreman. Only the one that applies is shown.
+    const showForCls=()=>{ const f=cls==="fm";
+      $("mcJobsWrap").style.display = f?"":"none";
+      $("mcFmWrap").style.display   = f?"none":""; };
     $("mcCls").querySelectorAll("[data-cls]").forEach(b=>b.onclick=()=>{ cls=b.dataset.cls;
-      $("mcCls").querySelectorAll("[data-cls]").forEach(x=>x.classList.toggle("on",x===b)); });
+      $("mcCls").querySelectorAll("[data-cls]").forEach(x=>x.classList.toggle("on",x===b)); showForCls(); });
+    showForCls();
     $("mcSave").onclick=()=>{
       const name=$("mcName").value.trim(); if(!name){ toast("Enter a name"); return; }
       const addr=$("mcAddr").value.trim(), notes=$("mcNotes").value.trim();
+      const isF=cls==="fm";
       /* Somebody already on the roster under this name is the same person, so fold the two
-         together — add the jobs to the row that's already there instead of making a second one. */
+         together — update the row that's already there instead of making a second one. */
       const dup=crewByName(name, p?p.id:null);
-      if(dup){
-        const rec={ ...dup, name:dup.name, cls,
-                    jobs:[...new Set([...jobsOf(dup),...chosen])],
-                    address:addr||dup.address||"", notes:notes||dup.notes||"", active:true };
-        delete rec.job;
-        if(p) delCrew(p.id);
+      const base=dup||p;
+      const rec = dup
+        ? { ...dup, name:dup.name, cls,
+            jobs: isF ? [...new Set([...jobsOf(dup),...chosen])] : [],
+            fm: isF ? "" : fm,
+            address:addr||dup.address||"", notes:notes||dup.notes||"", active:true }
+        : { id:p?p.id:rid(), name, cls, jobs:isF?[...chosen]:[], fm:isF?"":fm,
+            address:addr, notes, active:true };
+      delete rec.job;
+      const commit=()=>{
+        if(dup && p) delCrew(p.id);
         saveCrew(rec).then(()=>syncForeman(rec)).then(render); closeModal();
-        toast(`${dup.name} is already on the roster — updated that one instead of adding a second.`);
+        toast(dup ? `${dup.name} is already on the roster — updated that one instead of adding a second.`
+          : isF ? (rec.jobs.length?`${name} runs ${rec.jobs.join(", ")}`:(p?"Saved":`${name} added`))
+                : (fm?`${name} is with ${fm}`:(p?"Saved":`${name} added`)));
+      };
+      /* Moving a man to a second foreman takes him away from the first, so it is asked about here
+         too, not only in the send-someone box on a job. */
+      const had=base?fmOf(base):"";
+      if(!isF && fm && had && nameKey(had)!==nameKey(fm)){
+        confirmModal(`Take ${rec.name} off ${had}?`,
+          `${rec.name} is with ${had} right now. Putting him with ${fm} pulls him away from ${had}.`,
+          `Yes, send him to ${fm}`, commit);
         return;
       }
-      const rec={ id:p?p.id:rid(), name, cls, jobs:[...chosen], address:addr, notes, active:true };
-      const fmJobs=isFm(rec)?rec.jobs:[];
-      saveCrew(rec).then(()=>syncForeman(rec)).then(render); closeModal();
-      toast(fmJobs.length ? `${name} is foreman on ${fmJobs.join(", ")}` : (p?"Saved":`${name} added`));
+      commit();
     };
     if($("mcDel")) $("mcDel").onclick=()=>{ if(!confirm(`Remove ${p.name} from the roster?`)) return;
       delCrew(p.id).then(render); closeModal(); toast("Removed"); };
@@ -955,6 +1132,8 @@ function markModal(presetJob, presetDate){
    EVENTS
  * ========================================================================== */
 document.addEventListener("click", e=>{
+  // A real link does its own job — never let a row or a fold fight it.
+  if(e.target.closest("a[href]")) return;
   // let a focused field commit before anything re-renders
   const ae=document.activeElement;
   if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ae.blur && !e.target.closest("input,textarea,select")) ae.blur();
@@ -981,11 +1160,7 @@ document.addEventListener("click", e=>{
   if(ld){ e.stopPropagation(); setLeadForeman(viewJob, ld.dataset.svlead); return; }
   const um=e.target.closest("[data-svunassign]");
   if(um){ e.stopPropagation(); const p=SU_CREW.find(x=>x.id===um.dataset.svunassign);
-    if(p && viewJob){ const left=jobsOf(p).filter(n=>n!==viewJob);
-      const rec={...p, jobs:left}; delete rec.job;
-      saveCrew(rec).then(render);
-      toast(left.length?`${p.name} off ${viewJob}`:`${p.name} → bench`); } return; }
-
+    if(p) benchMan(p); return; }
   const am=e.target.closest("[data-svaddmark]");
   if(am){ markModal(am.dataset.svaddmark,null); return; }
 
@@ -994,8 +1169,10 @@ document.addEventListener("click", e=>{
 
   const dj=e.target.closest("[data-svdeljob]");
   if(dj){ const id=dj.dataset.svdeljob;
-    if(!confirm(`Delete job ${id}? Crew assigned to it go back to the bench.`)) return;
-    crewOn(id).forEach(p=>{ const rec={...p, jobs:jobsOf(p).filter(n=>n!==id)}; delete rec.job; saveCrew(rec); });
+    if(!confirm(`Delete job ${id}? The foreman keeps his men — only the job goes.`)) return;
+    // Men are with a foreman, not a job, so only the foremen's job lists need the job taken out.
+    activeCrew().filter(p=>isFm(p)&&jobsOf(p).includes(id))
+      .forEach(p=>{ const rec={...p, jobs:jobsOf(p).filter(n=>n!==id)}; delete rec.job; saveCrew(rec); });
     delJob(id).then(()=>{ viewJob=null; render(); }); toast("Job deleted"); return; }
 
   const cr=e.target.closest("[data-svcrew]"); if(cr){ crewModal(cr.dataset.svcrew); return; }

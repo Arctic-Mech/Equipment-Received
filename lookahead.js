@@ -24,6 +24,7 @@ import { getFirestore, initializeFirestore, persistentLocalCache, persistentMult
   from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { esc, normJob, isRealJob, MON } from "./format.js";
 import { LA_TRADES as TRADES, seedSampleCompany } from "./lookahead-data.js";
+import { isSuper } from "./super-access.js";
 
 const DAY_LBL = ["M","T","W","T","F","S","S"];
 // The six requirement/notes boxes from the paper form, in order.
@@ -113,7 +114,11 @@ function roleOf(p){ const r=p&&p.laRole; return (r==="pm"||r==="super")?"managem
 // role needed. Matched by person id, else by name (so a name typed before someone is a member
 // links up once they are), which is why naming a PM must make them see the job.
 function amNamedPm(){ if(!USER) return false; return LA_JOBS.some(j=>managingJob(j.jobNumber)); }
-function myRole(){ const r=roleOf(myPerson()); if(r) return r; return amNamedPm()?"management":""; }
+/* The superintendent plans the company's manpower off these sheets, so he reads them whether or
+   not anyone remembered to set a Look-Ahead role on his record. */
+function myRole(){ const r=roleOf(myPerson()); if(r) return r;
+  if(isSuper(USER)) return "management";
+  return amNamedPm()?"management":""; }
 function myTrade(){ const p=myPerson(); return p?(p.laTrade||""):""; }
 function personName(id){ const p=PEOPLE.find(x=>x.id===id); return p?(p.first+" "+p.last).trim():id; }
 // Favorites (management pins a job or foreman to the top of their own view). Stored on the person.
@@ -172,6 +177,24 @@ function upsertJob(w, num, name){ if(!num) return; const ex=LA_JOBS.find(j=>j.jo
 /* ========================================================================== *
    RENDER
  * ========================================================================== */
+/* ?foreman=<person id or name> opens straight on that foreman's three-week sheet. The manpower
+   board links here from every foreman's name, and it knows foremen by name, so a name is taken
+   as well as an id. Done once: after that the page is the user's to move around. */
+const DEEP_FM = (()=>{ try{ return new URLSearchParams(location.search).get("foreman")||""; }
+  catch(e){ return ""; } })();
+let deepFmDone=false;
+function applyDeepForeman(role){
+  if(deepFmDone || !DEEP_FM) return;
+  if(role!=="management") return;          // nothing to open it in; leave the link unanswered
+  const k=normName(DEEP_FM);
+  const p=PEOPLE.find(x=>x.id===DEEP_FM) || PEOPLE.find(x=>normName(x.first+" "+x.last)===k);
+  const w=p?null:LA_WEEKS.find(x=>x.foremanId===DEEP_FM || normName(x.foremanName||"")===k);
+  const id=p?p.id:(w?w.foremanId:"");
+  // The sheets arrive after the people do, so a name we can't place yet is tried again next render.
+  if(!id){ if(weeksLoaded) deepFmDone=true; return; }
+  deepFmDone=true;
+  TAB="foremen"; viewForemanId=id;
+}
 function navFor(role){
   if(role==="foreman")    return [["mine","My Look-Ahead"],["history","History"]];
   if(role==="management") return [["foremen","Foremen"],["labor","Labor"],["jobs","Jobs"]];
@@ -190,6 +213,7 @@ function render(){
   if(!USER){ renderSignIn(); return; }
   if(!peopleLoaded){ $("laMain").innerHTML=`<div class="la-skel"></div>`; return; }
   const role=myRole();
+  applyDeepForeman(role);
   const tabs=navFor(role);
   if(!tabs.some(t=>t[0]===TAB)) TAB=tabs[0][0];
   $("laNav").innerHTML=tabs.map(([k,l])=>`<button data-latab="${k}" class="${k===TAB?"on":""}">${esc(l)}</button>`).join("");

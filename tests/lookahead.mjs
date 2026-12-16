@@ -59,14 +59,14 @@ function seed(){
     laMeta:{ seed:{seeded:true,removed:false} },   // disable auto-seed in tests
   };
 }
-async function boot(user){
+async function boot(user, query){
   const p=await b.newPage({viewport:{width:420,height:900}});
   const errs=[];
   p.on("pageerror",e=>errs.push("pageerror: "+e.message));
   p.on("console",m=>{const t=m.text(); if(m.type()==="error" && !/net::ERR_|Failed to load resource/.test(t)) errs.push("console: "+t);});
   await routeCdn(p);
   await p.addInitScript(([s,u])=>{ window.__SEED=s; localStorage.setItem("er_user",JSON.stringify(u)); },[seed(),user]);
-  await p.goto(`http://localhost:${PORT}/lookahead.html`,{waitUntil:"networkidle"});
+  await p.goto(`http://localhost:${PORT}/lookahead.html${query||""}`,{waitUntil:"networkidle"});
   await p.waitForTimeout(700);
   return {p,errs};
 }
@@ -395,6 +395,42 @@ const NOBODY={first:"No",last:"Body",email:"nobody@arctic.biz",id:"p-nobody"};
   const body=await p.locator("#laMain").innerText();
   chk(/Jobs You'?re Managing/i.test(body),"no 'Jobs you're managing' section for the named PM");
   chk(await p.locator('[data-laopenjob="25-0150"]').count()>=1,"the PM's managed job is not listed");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- The manpower board links a foreman's name straight to his three-week sheet. --- */
+{
+  const {p,errs}=await boot(MGR, "?foreman=p-jaren-eells");
+  const body=await p.locator("#laMain").innerText();
+  // Straight onto his sheet, not the list of foremen
+  chk(/Jaren Eells/.test(body),`?foreman= did not open that foreman's sheet: ${JSON.stringify(body.slice(0,300))}`);
+  chk(/Hang duct mains/.test(body),"the sheet it opened is not the foreman's own work");
+  chk(await p.locator("#laBack").count()===1,"there is no way back to the list of foremen");
+  // Read only: management never edits a foreman's numbers.
+  chk(await p.locator("#laMain [data-mp]").count()===0,"management should not be able to type on a foreman's sheet");
+  // And the way back still works, so the link is not a dead end.
+  await p.locator("#laBack").click(); await p.waitForTimeout(400);
+  chk(/Foremen/i.test(await p.locator("#laMain").innerText())||await p.locator("[data-laopenforeman]").count()>0,
+    "going back did not land on the list of foremen");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- A name works as well as an id, since the manpower board knows foremen by name. --- */
+{
+  const {p,errs}=await boot(MGR, "?foreman=Rolly%20Banks");
+  chk(/Rolly Banks/.test(await p.locator("#laMain").innerText()),"a foreman's name did not open his sheet");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- Someone with no look-ahead access is not let in by a link. --- */
+{
+  const {p,errs}=await boot(NOBODY, "?foreman=p-rolly");
+  const body=await p.locator("#laMain").innerText();
+  chk(/need Look-Ahead access/i.test(body),`a link must not open a sheet for someone with no access: ${JSON.stringify(body.slice(0,200))}`);
+  chk(!/Hang duct mains/.test(body),"a foreman's work leaked to someone with no access");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }

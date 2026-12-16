@@ -1325,6 +1325,16 @@
   .sf-chip{padding:5px 11px;border-radius:16px;border:1px solid var(--line);background:var(--card);
     color:var(--steel);font-size:12px;font-weight:600;transition:background .15s,color .15s}
   .sf-chip.active{background:var(--blue);border-color:var(--blue);color:#fff}
+  /* The course picker sits with the chips: one row of "narrow it down" controls. It is wider
+     than a chip because course names are long, and turns blue once a course is chosen so it is
+     obvious the list is no longer everybody. */
+  .sf-select{max-width:100%;padding:5px 26px 5px 11px;border-radius:16px;border:1px solid var(--line);
+    background:var(--card) url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 10px center/9px 6px;
+    color:var(--steel);font-size:12px;font-weight:600;font-family:inherit;
+    -webkit-appearance:none;appearance:none}
+  .sf-select:focus{outline:none;border-color:var(--blue)}
+  .sf-select.on{background-color:var(--blue);border-color:var(--blue);color:#fff;
+    background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")}
 
   .sf-row{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
     padding:12px 14px;margin-bottom:8px}

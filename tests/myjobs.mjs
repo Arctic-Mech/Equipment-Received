@@ -25,7 +25,9 @@ const SEED = {
     r2:{rentalId:"RB2",jobNumber:"25-0300",jobName:"Charlie",equipment:"Scissor Lift",dateRented:"2026-07-15",status:"Renting",seq:1},
   },
   toolRentals:{},
-  config:{ lastImport:{ emailDateMs:1, importedAt:"2026-07-30" } },
+  // The importer stamps `at` (ms) — the badge reads that, not importedAt.
+  config:{ lastImport:{ at:Date.parse("2026-07-30T13:56:51Z"), emailDateMs:Date.parse("2026-07-30T13:55:32Z"),
+                        count:1221, rentals:16, sourceFile:"Equipment Received & Rentals MASTER.xlsm" } },
 };
 
 const fails=[]; const chk=(c,m)=>{ if(!c) fails.push(m); };
@@ -182,6 +184,44 @@ const mainBox = await wide.page.locator(".mj-main").first().boundingBox();
 chk(sideBox && mainBox && mainBox.x > sideBox.x + sideBox.width - 5,
     "panes are not side by side on a wide screen");
 errs.push(...wide.errs);
+
+/* ================= the "last updated" badge =================
+   My Jobs reads the same imported rows as Arrivals, so it has to say when they last landed.
+   Without it, "nothing new on my jobs" and "today's sheet never arrived" look the same. */
+{
+  const { page:bp, errs:berrs } = await boot(1200);
+  const badge = bp.locator("#mjImport");
+  chk(await badge.isVisible(), "My Jobs has no last-updated badge");
+  const arr = await badge.innerText();
+  chk(/Last updated/.test(arr), `the badge does not say when it last updated: ${JSON.stringify(arr)}`);
+  chk(/1,221 rows/.test(arr), `the badge does not say how many rows came in: ${JSON.stringify(arr)}`);
+  chk(/emailed/.test(arr), "the badge does not say when the sheet was emailed");
+  // It says the same thing the Arrivals tab says, in the same words.
+  await bp.locator("nav.tabs .tab[data-view='feed']").click(); await bp.waitForTimeout(300);
+  const feed = await bp.locator("#autoImport").innerText();
+  chk(feed===arr, `My Jobs and Arrivals disagree:\n  jobs: ${JSON.stringify(arr)}\n  feed: ${JSON.stringify(feed)}`);
+  await bp.locator("nav.tabs .tab[data-view='jobs']").click(); await bp.waitForTimeout(300);
+
+  // Three lists behind one segmented control, so the badge follows the segment.
+  await bp.locator("#mjSeg button[data-seg='rentals']").click(); await bp.waitForTimeout(300);
+  const rent = await bp.locator("#mjImport").innerText();
+  chk(/16 rentals/.test(rent), `the rentals segment should count rentals: ${JSON.stringify(rent)}`);
+  await bp.locator("#mjSeg button[data-seg='tools']").click(); await bp.waitForTimeout(300);
+  const tools = await bp.locator("#mjImport").innerText();
+  // Nothing seeded for the tool PDF, so it says so rather than reusing the sheet's numbers.
+  chk(!/1,221|16 rentals/.test(tools), `the tools segment is showing the sheet's numbers: ${JSON.stringify(tools)}`);
+  await bp.locator("#mjSeg button[data-seg='arrivals']").click(); await bp.waitForTimeout(300);
+
+  /* The one that matters most: an empty list is exactly when you need to know whether today's
+     sheet landed, and that is the path that hides the split. */
+  await bp.locator("#jobSearch").fill("zzzz-no-such-job"); await bp.waitForTimeout(400);
+  chk(!await bp.locator("#mjSplit").isVisible(), "this search was supposed to empty the list");
+  chk(await bp.locator("#mjImport").isVisible(), "the badge disappears when My Jobs has nothing to show");
+  chk(/Last updated/.test(await bp.locator("#mjImport").innerText()),
+    "the badge stops saying when it updated once the list is empty");
+  errs.push(...berrs);
+  await bp.close();
+}
 
 console.log("\n"+"=".repeat(58));
 if(errs.length){ console.log("PAGE ERRORS:"); errs.forEach(e=>console.log("  - "+e)); }

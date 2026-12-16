@@ -57,6 +57,13 @@ async function boot(user, extraSeed){
   return {p,errs};
 }
 
+/* The Jobs tab opens as a list of foremen, each folded shut. A test that only wants to get at a
+   job switches to the flat list, where every job is a row. */
+async function jobsTab(p){
+  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  await p.locator('[data-svgroup="all"]').click(); await p.waitForTimeout(350);
+}
+
 // --- no emoji anywhere on the page: the foremen asked for a plain sheet, not decorations. ---
 async function noEmoji(p){
   return await p.evaluate(()=>{
@@ -167,14 +174,41 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.close();
 }
 
-// --- 4. Assigning a journeyman off the bench fixes the ratio and saves. ---
+/* --- 3b. Today's jobs sit in foreman folders, shut, each linking to his look-ahead. --- */
 {
   const {p,errs}=await boot(JAREN);
+  chk(await p.locator(".sv-t tr[data-svjob]").count()===0,
+    "the board's jobs should start folded into the foreman who runs them");
+  const heads=await p.locator(".sv-fold h2").allInnerTexts();
+  chk(heads.includes("Rolly Banks"),`a foreman should head his own folder: ${JSON.stringify(heads)}`);
+  chk(heads.some(t=>/Nobody runs these yet/i.test(t)),"jobs nobody runs need a folder of their own");
+  // Shut, the folder still says how many jobs he has and how many men are with him.
+  const rolly=p.locator(".sv-foldrow").filter({hasText:"Rolly Banks"}).first();
+  const meta=await rolly.innerText();
+  chk(/1 job/.test(meta)&&/5 with him/.test(meta),`a shut folder should carry his numbers: ${JSON.stringify(meta)}`);
+  // His name is a way into his three-week look-ahead.
+  const link=rolly.locator("a.fmlink");
+  chk(await link.count()===1,"a foreman's folder has no link to his look-ahead");
+  chk(/lookahead\.html\?foreman=p-rolly/.test(await link.first().getAttribute("href")||""),
+    `the look-ahead link points somewhere else: ${await link.first().getAttribute("href")}`);
+  // Opening the folder shows his jobs, and only his.
+  await rolly.locator(".sv-fold").click(); await p.waitForTimeout(350);
+  chk(await p.locator('.sv-t tr[data-svjob="25-0150"]').count()===1,"opening the folder did not show his job");
+  chk(await p.locator(".sv-t tr[data-svjob]").count()===1,"opening one foreman should not open the rest");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+// --- 4. Sending a journeyman off the bench to the foreman fixes the ratio and saves. ---
+{
+  const {p,errs}=await boot(JAREN);
+  await jobsTab(p);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
-  chk(/Crew/i.test(await p.locator("#svMain").innerText()),"job detail did not open");
-  /* Putting someone on the job is typing a name: nothing is listed until a letter is typed, and
-     then only the people who match. */
-  chk(await p.locator("#svAssignIn").count()===1,"no way to type a name to put someone on the job");
+  /* The crew belongs to the foreman who runs the job, not to the job. */
+  chk(/Rolly Banks's crew/i.test(await p.locator("#svMain").innerText()),"the job does not show its foreman's crew");
+  /* Sending someone is typing a name: nothing is listed until a letter is typed, and then only
+     the people who match. */
+  chk(await p.locator("#svAssignIn").count()===1,"no way to type a name to send someone to the foreman");
   chk(await p.locator("#svAssignInPick .pick").count()===0,"nobody should be suggested before a letter is typed");
   await p.locator("#svAssignIn").fill("zzzz"); await p.waitForTimeout(300);
   chk(await p.locator('#svAssignInPick [data-svassign]').count()===0,"a name nobody matches must suggest nobody");
@@ -187,12 +221,14 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/bench/i.test(sTxt),"the suggestion should say where they already are");
   chk(await p.locator("#svAssignNew").count()===0,"no add-new offer when somebody matches");
   await sugg.first().click(); await p.waitForTimeout(350);
-  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&(w.data.jobs||[]).includes("25-0150")));
-  chk(wrote,"assigning from the bench did not save");
+  // A man off the bench belongs to nobody, so he moves with no question asked.
+  chk(await p.locator("#svOk").count()===0,"sending a man off the bench should not need confirming");
+  const wrote=await p.evaluate(()=> (window.__WRITES||[]).some(w=>w.op==="set"&&w.coll==="suCrew"&&w.id==="c6"&&w.data.fm==="Rolly Banks"));
+  chk(wrote,"sending a man off the bench to the foreman did not save");
   // 3 JW + 3 APP is in ratio
   // the ratio is fine again, so it says nothing at all about it
   const body=await p.locator("#svMain").innerText();
-  chk(!/over ratio/i.test(body),`the ratio should go quiet once the job is legal: ${JSON.stringify(body.slice(0,300))}`);
+  chk(!/over ratio/i.test(body),`the ratio should go quiet once the foreman is legal: ${JSON.stringify(body.slice(0,300))}`);
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -202,22 +238,34 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const {p,errs}=await boot(JAREN);
   await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
   chk(await p.locator('[data-svgroup="foreman"]').getAttribute("class")==="on","Jobs should open grouped by foreman");
-  const heads=await p.locator(".sv-panel .sv-ph h2").allInnerTexts();
+  const heads=await p.locator(".sv-fold h2").allInnerTexts();
   chk(heads.includes("Rolly Banks"),`a foreman should head his own block: ${JSON.stringify(heads)}`);
   chk(heads.some(t=>/Nobody runs these yet/i.test(t)),"jobs with no foreman need a block of their own");
-  // Inside a foreman's block the "Runs it" column is dead weight — his name is the heading.
+  /* Every foreman starts shut: the list of foremen is the page, and you open the one you came for. */
+  chk(await p.locator("[data-svjob]").count()===0,
+    "the foremen should start folded shut, not with every job already showing");
+  chk((await p.locator(".sv-fold").first().innerText()).includes("job"),
+    "a shut foreman should still say how many jobs he has");
+  // His name is a way into his three-week look-ahead here too.
+  const rollyRow=p.locator(".sv-foldrow").filter({hasText:"Rolly Banks"}).first();
+  chk(/lookahead\.html\?foreman=p-rolly/.test(await rollyRow.locator("a.fmlink").first().getAttribute("href")||""),
+    "the Jobs tab's foreman folder has no link to his look-ahead");
   const rolly=p.locator(".sv-panel").filter({hasText:"Rolly Banks"}).first();
+  await rolly.locator(".sv-fold").click(); await p.waitForTimeout(350);
+  // Inside a foreman's block the "Runs it" column is dead weight — his name is the heading.
   chk(await rolly.locator('[data-svjob="25-0150"]').count()===1,"Rolly's job is not under his heading");
   chk(!/Runs it/.test(await rolly.innerText()),"a foreman's own block should not repeat his name in a column");
+  // The other foremen stay shut: opening one does not open the lot.
+  chk(await p.locator("[data-svjob]").count()===1,"opening one foreman should not open the rest");
   // The jobs are still the way into a job.
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(350);
-  chk(/Crew/i.test(await p.locator("#svMain").innerText()),"a grouped row did not open the job");
+  chk(/crew/i.test(await p.locator("#svMain").innerText()),"a grouped row did not open the job");
   await p.locator("#svBack").click(); await p.waitForTimeout(350);
+  chk(await p.locator('[data-svjob="25-0150"]').count()===1,"coming back should leave the foreman open");
   // The flat list puts the column back and drops the per-foreman headings.
   await p.locator('[data-svgroup="all"]').click(); await p.waitForTimeout(350);
   chk(/Runs it/.test(await p.locator("#svMain").innerText()),"the flat list should name who runs each job");
-  chk((await p.locator(".sv-panel .sv-ph h2").allInnerTexts()).every(t=>!/Rolly Banks/.test(t)),
-    "the flat list should not keep the per-foreman headings");
+  chk(await p.locator(".sv-fold").count()===0,"the flat list should not keep the per-foreman headings");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -235,20 +283,21 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
     ["p-rolly__"+mon]:{foremanId:"p-rolly",foremanName:"Rolly Banks",weekStart:mon,
       tasks:[{id:"t1",job:"25-0150",cls:"jw",days:d([2,5],[9,4])},
              {id:"t2",job:"25-0150",cls:"app",days:d([2,2])}]}}});
-  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  await jobsTab(p);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(450);
   const body=await p.locator("#svMain").innerText();
   chk(/Look-ahead/i.test(body),"the job does not show its look-ahead");
   chk(/This week/i.test(body) && /Next week/i.test(body),"the current and coming weeks are not marked");
-  chk(/\b7\b/.test(body),`this week's biggest day (7) is missing: ${JSON.stringify(body.slice(0,700))}`);
-  chk(/5 JW \+ 2 APP/.test(body),"the trade split the foreman asked for is missing");
+  // The number and the split together, so a stray 7 in a date can never stand in for the real one.
+  chk(/\b7 \(5 JW \+ 2 APP\)/.test(body),
+    `this week's biggest day and its trade split are missing: ${JSON.stringify(body.slice(0,700))}`);
   // 5 are on the job in the seed, so a 7-man day is two short.
   chk(/2 short/i.test(body),"being two men short this week was not flagged");
   // History is folded away: the past is not what has to be staffed.
-  chk(!/\b9\b/.test(body),"a week already gone should not be showing by default");
+  chk(!/\b9 \(9 JW\)/.test(body),"a week already gone should not be showing by default");
   chk(await p.locator('[data-svfold^="ask-"]').count()===1,"no way to look back at the weeks gone by");
   await p.locator('[data-svfold^="ask-"]').click(); await p.waitForTimeout(300);
-  chk(/\b9\b/.test(await p.locator("#svMain").innerText()),"the weeks gone by did not open");
+  chk(/\b9 \(9 JW\)/.test(await p.locator("#svMain").innerText()),"the weeks gone by did not open");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }
@@ -384,7 +433,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
 {
   const {p,errs}=await boot(JAREN);
   await p.evaluate(()=>{ window.__STALL=true; });        // weak signal: nothing is acknowledged
-  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(300);
+  await jobsTab(p);
   await p.locator("#svAddJob").click(); await p.waitForTimeout(300);
   await p.locator("#mjNum").fill("27-0001");
   await p.locator("#mjName").fill("Harbor Clinic"); await p.waitForTimeout(150);
@@ -407,6 +456,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   const before=await p.locator("[data-svcrew]").count();
   await p.locator("#svAddCrew").click(); await p.waitForTimeout(300);
   await p.locator("#mcName").fill("alan  reed");         // the same man, typed loosely
+  await p.locator('#mcCls [data-cls="fm"]').click();     // a foreman is the one who runs jobs
   await p.locator('#mcJobs [data-mcjob="26-0147"]').click();
   await p.locator("#mcSave").click(); await p.waitForTimeout(500);
   const after=await p.locator("[data-svcrew]").count();
@@ -437,7 +487,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.locator('[data-svtab="board"]').click(); await p.waitForTimeout(350);
   chk(/Who runs it/i.test(await p.locator("#svMain").innerText()),"the board does not ask who runs a job with two foremen");
   // and one tap on the job settles it
-  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(300);
+  await jobsTab(p);
   await p.locator('[data-svjob="25-0150"]').first().click(); await p.waitForTimeout(400);
   chk(/Rolly Banks runs it/i.test(await p.locator("#svMain").innerText()),"the job does not say who runs it");
   await p.locator('[data-svlead="Finn Doyle"]').click(); await p.waitForTimeout(400);
@@ -460,7 +510,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(wrote.length>=1,"a job from a look-ahead was not added to the job list");
   chk(wrote.length===1,`the job should be added once, not on every snapshot (${wrote.length} writes)`);
   chk(wrote[0] && wrote[0].status==="active","an adopted job should land as active");
-  await p.locator('[data-svtab="jobs"]').click(); await p.waitForTimeout(400);
+  await jobsTab(p);
   chk(/27-0310/.test(await p.locator("#svMain").innerText()),"the adopted job is missing from the Jobs tab");
   // a job already on the board is left exactly as it is
   const touched=await p.evaluate(()=>(window.__WRITES||[]).filter(w=>w.coll==="suJobs"&&w.id==="25-0150").length);
@@ -483,7 +533,7 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/25-0150/.test(body),"the job the foreman asked about is missing");
   chk(/Rolly Banks/.test(body),"it does not say which foreman asked");
   // the number to plan to is the biggest single day of the week, not the total
-  chk(/\b6\b/.test(body),`week one should show the 6-man day: ${JSON.stringify(body.slice(0,500))}`);
+  chk(/\b6 \(6 JW\)/.test(body),`week one should show the 6-man day: ${JSON.stringify(body.slice(0,500))}`);
   // 5 are on the job in the seed, so a 6-man day is one short and must be called out
   chk(/1 short/i.test(body),"being a man short was not flagged");
   // and the board says it too, without opening the tab
@@ -493,6 +543,60 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   chk(/asked for 6 \(6 JW\) this week/i.test(board),`the board does not carry the shortfall: ${JSON.stringify(board.slice(0,600))}`);
   const emo=await noEmoji(p);
   chk(emo.length===0,"the manpower board must have no emoji: "+emo.join(" | "));
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- 13b. A man is with one foreman. Sending him to another asks first, then moves him. --- */
+{
+  const {p,errs}=await boot(JAREN,{suJobs:{
+    "25-0150":{jobNumber:"25-0150",jobName:"Riverside Medical",foreman:"Rolly Banks",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+    "26-0147":{jobNumber:"26-0147",jobName:"Adventist Health",foreman:"Hank Mercer",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+  }});
+  await jobsTab(p);
+  await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(400);
+  chk(/Hank Mercer's crew/i.test(await p.locator("#svMain").innerText()),"the job does not show its foreman's crew");
+  await p.locator("#svAssignIn").fill("alan"); await p.waitForTimeout(300);
+  const sugg=p.locator('#svAssignInPick [data-svassign]');
+  chk(await sugg.count()===1,"Alan Reed should come up when his name is typed");
+  chk(/with Rolly Banks/i.test(await sugg.first().innerText()),
+    "the suggestion must say which foreman he is with now");
+  await sugg.first().click(); await p.waitForTimeout(400);
+  // Somebody was counting on him, so nothing moves until it is confirmed.
+  chk(await p.locator("#svOk").count()===1,"taking a man off another foreman was not confirmed first");
+  const asked=await p.locator("#svModalBody").innerText();
+  chk(/Rolly Banks/.test(asked)&&/Hank Mercer/.test(asked),
+    `the question should name both foremen: ${JSON.stringify(asked)}`);
+  chk(await p.evaluate(()=>(window.__WRITES||[]).every(w=>!(w.coll==="suCrew"&&w.id==="c1"))),
+    "the man was moved before the question was answered");
+  await p.locator("#svOk").click(); await p.waitForTimeout(450);
+  const w=await p.evaluate(()=>(window.__WRITES||[]).filter(x=>x.coll==="suCrew"&&x.id==="c1").map(x=>x.data));
+  chk(w.some(d=>d.fm==="Hank Mercer"),`saying yes did not move him: ${JSON.stringify(w)}`);
+  // and he is off the first foreman, not on both: a man is with exactly one.
+  chk(w.every(d=>!(d.jobs||[]).length),"moving a man should not leave him on his old foreman's job");
+  const body=await p.locator("#svMain").innerText();
+  chk(/Alan Reed/.test(body),"he is not shown with his new foreman");
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
+/* --- 13c. Saying no leaves him where he is. --- */
+{
+  const {p,errs}=await boot(JAREN,{suJobs:{
+    "25-0150":{jobNumber:"25-0150",jobName:"Riverside Medical",foreman:"Rolly Banks",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+    "26-0147":{jobNumber:"26-0147",jobName:"Adventist Health",foreman:"Hank Mercer",pm:"",
+      address:"",startTime:"",notes:"",status:"active"},
+  }});
+  await jobsTab(p);
+  await p.locator('[data-svjob="26-0147"]').first().click(); await p.waitForTimeout(400);
+  await p.locator("#svAssignIn").fill("alan"); await p.waitForTimeout(300);
+  await p.locator('#svAssignInPick [data-svassign]').first().click(); await p.waitForTimeout(400);
+  await p.locator('[data-svclose]').last().click(); await p.waitForTimeout(400);
+  chk(await p.evaluate(()=>(window.__WRITES||[]).every(w=>!(w.coll==="suCrew"&&w.id==="c1"))),
+    "saying no still moved the man");
   chk(errs.length===0,"page errors: "+errs.join(" | "));
   await p.close();
 }

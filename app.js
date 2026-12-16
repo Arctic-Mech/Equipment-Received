@@ -119,6 +119,7 @@ let medgasSettingsLoaded=false;
 let SF_META={};                     // {points:{count,updatedAt,by}, training:{...}, sds:{...}}
 let SF_TAB="ptp";                   // which sub-pill is showing (PTP opens first)
 let SF_TRAIN_FILTER="all";
+let SF_TRAIN_COURSE="";             // "" = every course; otherwise only people who hold that one
 let SF_DRUG_FILTER="all";
 const SF_TRAIN_OPEN=new Set();      // which people are expanded on the training list
 const SF_SDS_OPEN=new Set();
@@ -182,6 +183,14 @@ function importLine(el, info, label, showNext){
     +(nxt?`<span class="ai-next">${wdEsc(nxt)}</span>`:"");
   el.style.display="block";
 }
+/* Which import stamp belongs to the list My Jobs is showing. The tab has all three lists behind
+   one segmented control, so the badge follows the segment rather than naming one of them. */
+function mjImportFor(){
+  if(mjSeg==="tools")   return [LAST_TOOL_IMPORT, "tool lines"];
+  if(mjSeg==="rentals") return [LAST_IMPORT && LAST_IMPORT.rentals!=null
+    ? {...LAST_IMPORT, count:LAST_IMPORT.rentals} : LAST_IMPORT, "rentals"];
+  return [LAST_IMPORT, "rows"];
+}
 function renderAutoImport(){
   // The arrivals sheet is the one we chase hard — the countdown only shows while THAT
   // is still missing for today. Once it lands, no "next check" anywhere, even if the
@@ -192,6 +201,11 @@ function renderAutoImport(){
   importLine($("rentImport"), LAST_IMPORT && LAST_IMPORT.rentals!=null
     ? {...LAST_IMPORT, count:LAST_IMPORT.rentals} : LAST_IMPORT, "rentals", chase);
   importLine($("toolImport"), LAST_TOOL_IMPORT, "tool lines", chase);
+  // My Jobs shows the same arrivals, rentals and tools, so it says when they were last updated
+  // in the same words. Without it, "nothing new on my jobs" and "today's sheet never landed"
+  // look identical from that tab.
+  const [mjInfo, mjLabel]=mjImportFor();
+  importLine($("mjImport"), mjInfo, mjLabel, chase);
 }
 // Keep the "next check" time honest while the page sits open.
 setInterval(()=>{ try{ renderAutoImport(); }catch(_){} }, 60000);
@@ -876,6 +890,8 @@ function renderMjBar(s){
 
 function renderJobs(){
   if(dragEl) return;
+  // Before the empty-state returns below: the badge has to be there even when the list is not.
+  if(typeof renderAutoImport==="function") renderAutoImport();
   const news=updateNotif(); renderIdentity(); renderSharePrompts();
   const jobsMap=distinctJobs();
   const viewingOther=!!VIEW_AS;
@@ -3118,6 +3134,40 @@ function renderSfPoints(){
   }).join("")+`</div>`;
 }
 
+/* Courses are typed into the workbook by hand, so "Rigging" and "RIGGING " are the same course
+   with two spellings. Everything matches on this flattened key, and the dropdown shows the
+   spelling that turns up most often. */
+const courseKey = v => String(v||"").trim().toLowerCase().replace(/\s+/g," ");
+
+/* Fill the course dropdown from the log itself. The options are only rebuilt when the set of
+   courses changes, so the box does not jump under a finger mid-scroll. */
+function sfFillCourses(){
+  const sel=$("sfTrainCourse"); if(!sel) return;
+  const seen=new Map();                            // key -> {label, people:Set}
+  for(const r of SF_TRAINING){
+    const k=courseKey(r.course); if(!k) continue;
+    if(!seen.has(k)) seen.set(k,{spell:new Map(), people:new Set()});
+    const e=seen.get(k), s=String(r.course).trim();
+    e.spell.set(s,(e.spell.get(s)||0)+1);
+    e.people.add(String(r.name||"—").trim());
+  }
+  const opts=[...seen.entries()].map(([k,e])=>{
+    const label=[...e.spell.entries()].sort((a,b)=>b[1]-a[1]||(a[0]<b[0]?-1:1))[0][0];
+    return {k,label,n:e.people.size};
+  }).sort((a,b)=>a.label.toLowerCase()<b.label.toLowerCase()?-1:1);
+
+  // A course that has gone from the log cannot stay selected, or the list reads as empty forever.
+  if(SF_TRAIN_COURSE && !seen.has(SF_TRAIN_COURSE)) SF_TRAIN_COURSE="";
+  const sig=opts.map(o=>o.k+":"+o.n).join("|");
+  if(sel.dataset.sig!==sig){
+    sel.dataset.sig=sig;
+    sel.innerHTML=`<option value="">Any training</option>`
+      +opts.map(o=>`<option value="${esc(o.k)}">${esc(o.label)} (${o.n})</option>`).join("");
+  }
+  if(sel.value!==SF_TRAIN_COURSE) sel.value=SF_TRAIN_COURSE;
+  sel.classList.toggle("on",!!SF_TRAIN_COURSE);
+}
+
 // Grouped by person, one dense line each, so a 160-name roster is scannable on a phone.
 // Tapping a name opens that person's courses.
 function renderSfTraining(){
@@ -3127,12 +3177,21 @@ function renderSfTraining(){
   if(!SF_TRAINING.length){ list.innerHTML=sfEmpty("🎓","No training records loaded","Upload the Arctic Training Matrix workbook from the Admin tab."); return; }
   const q=sfQuery("sfTrainSearch");
 
+  // The courses actually in the log, so looking for "who is rigging trained" is a pick, not a
+  // guess at how the course was spelled on the workbook.
+  sfFillCourses();
+  const course=SF_TRAIN_COURSE;
+
+  // Picking a course leaves only the people who hold it, showing just that course on each —
+  // the question being asked is "who is trained", not "what else has this man been to".
   const people=new Map();
   for(const r of SF_TRAINING){
+    if(course && courseKey(r.course)!==course) continue;
     const key=String(r.name||"—").trim();
     if(!people.has(key)) people.set(key,[]);
     people.get(key).push(r);
   }
+
   const rank={expired:0,soon:1,ok:2,none:3,silenced:4};
   let groups=[...people.entries()].map(([name,recs])=>{
     const counts={expired:0,soon:0,ok:0,none:0,silenced:0};
@@ -3162,7 +3221,8 @@ function renderSfTraining(){
       || g.recs.some(r=>[r.course,r.instructor,r.notes].some(v=>String(v||"").toLowerCase().includes(q)));
   });
   groups.sort((a,b)=>rank[a.worst]-rank[b.worst] || a.name.localeCompare(b.name));
-  if(!groups.length){ list.innerHTML=sfEmpty("🔍","Nothing here","Nobody matches that search or filter."); return; }
+  if(!groups.length){ list.innerHTML=sfEmpty("🔍","Nothing here",
+    course?"Nobody on the log has that training.":"Nobody matches that search or filter."); return; }
 
   list.innerHTML=sfAddBtn("training")+`<div class="sf-list">`+groups.map(g=>{
     const open=SF_TRAIN_OPEN.has(g.name);
@@ -3511,6 +3571,7 @@ document.addEventListener("input",e=>{ if(e.target && e.target.id==="mgWarnDays"
 document.addEventListener("change",e=>{
   if(e.target && e.target.id==="mgWarnDays"){ medgasWarnFlush(); return; }
   if(e.target && e.target.id==="mgWatchAdd" && e.target.value){ medgasAddWatcher(e.target.value); e.target.value=""; return; }
+  if(e.target && e.target.id==="sfTrainCourse"){ SF_TRAIN_COURSE=e.target.value; renderSfTraining(); return; }
 });
 document.querySelectorAll("[data-drugfilter]").forEach(b=>b.addEventListener("click",()=>{
   SF_DRUG_FILTER=b.dataset.drugfilter; renderSfDrug();
