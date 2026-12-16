@@ -611,6 +611,29 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
   await p.close();
 }
 
+/* --- 15. A headcount and its trade split must never run together into one number. ---
+   "4" beside "4 JW" reads, copies and speaks as "44 JW". Wherever a count is followed by its
+   split, the split is bracketed with a real space in front of it. --- */
+{
+  const {p,errs}=await boot(JAREN);
+  await p.locator('[data-svtab="crew"]').click(); await p.waitForTimeout(400);
+  const body=await p.locator("#svMain").innerText();
+  chk(/Manpower by foreman/i.test(body),"the manpower-by-foreman panel is missing");
+  // Rolly has five men on the seed: two journeymen and three apprentices.
+  chk(/\b5 \(2 JW \/ 3 APP\)/.test(body),
+    `the "with him" count ran into its split: ${JSON.stringify(body.slice(0,700))}`);
+  /* Every number-and-trade pair on the page must be one number, one space, one label. A line
+     break between them means the split is being laid out as flex items again, which is what
+     breaks copying and screen readers even when the page looks right. */
+  const pairs=body.match(/\d+\s*(JW|APP|FM)\b/g)||[];
+  console.log("number+trade pairs on the page:", JSON.stringify(pairs));
+  chk(pairs.length>0,"no trade splits on the page at all — this check would pass vacuously");
+  chk(pairs.every(s=>/^\d+ (JW|APP|FM)$/.test(s)),
+    `a count and its trade label are not one clean "N LABEL": ${JSON.stringify(pairs)}`);
+  chk(errs.length===0,"page errors: "+errs.join(" | "));
+  await p.close();
+}
+
 await b.close(); server.close();
 console.log("\n"+"=".repeat(58));
 if(fails.length){ console.log("FAILURES:"); fails.forEach(f=>console.log("  -",f)); process.exit(1); }

@@ -157,9 +157,15 @@ table.sv-t tbody tr.row:hover{background:var(--panel-2)}
 .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 
 /* crew split: journeymen / apprentices */
-.split{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:14.5px;font-weight:700;color:var(--ink-dim)}
-.split i{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--ink-faint);margin-left:2px}
+/* Plain inline, spaced by real spaces in the markup: see splitHTML. */
+.split{font-family:var(--mono);font-size:14.5px;font-weight:700;color:var(--ink-dim);white-space:nowrap}
+.split i{font-style:normal;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--ink-faint)}
 .split .sep{color:var(--line);font-weight:400}
+/* A trade split that sits right after a headcount goes in brackets, with a real space in front
+   of it. Separated only by a margin, "4" and "4 JW" read -- and copy, and get spoken -- as
+   "44 JW". The brackets are part of the text, so nothing can collapse them away. */
+.brk{margin-left:5px;color:var(--ink-faint);font-family:var(--mono);font-size:13px}
+.brk .split{font-size:13px}
 
 /* ---------- ratio meter ---------- */
 .ratio{min-width:124px}

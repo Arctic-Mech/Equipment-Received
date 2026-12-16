@@ -329,7 +329,10 @@ const crewCounts   = list => { const fm=list.filter(isFm).length, app=list.filte
 const countsFor    = name => crewCounts(crewWith(name));
 const ratioFmFor   = name => { const c=countsFor(name); return ratioFor(c.jl,c.app); };
 /* the little "1 FM / 3 JW / 2 APP" readout; FM is only shown when there is one */
-const splitHTML    = c => `<span class="split">${c.fm?`${c.fm}<i>FM</i><span class="sep">/</span>`:""}${c.jw}<i>JW</i><span class="sep">/</span>${c.app}<i>APP</i></span>`;
+/* Laid out with real spaces rather than a flex gap. A flex box makes every piece its own line
+   to innerText, so "2 JW / 3 APP" came out of a copy, a screen reader or a test as
+   "2\nJW\n/\n3\nAPP" — the same way a margin alone once turned 7 and 5 JW into "75 JW". */
+const splitHTML    = c => `<span class="split">${c.fm?`${c.fm} <i>FM</i> <span class="sep">/</span> `:""}${c.jw} <i>JW</i> <span class="sep">/</span> ${c.app} <i>APP</i></span>`;
 const clsBadge     = p => `<span class="cls ${clsOf(p)}">${CLS[clsOf(p)].badge}</span>`;
 /* foremen first, then journeymen, then apprentices; alphabetical inside each */
 const clsRank      = p => clsOf(p)==="fm"?0:clsOf(p)==="app"?2:1;
@@ -844,7 +847,7 @@ function renderCrew(){
       h+=`<tr>
         <td><b>${fmLink(n)}</b></td>
         <td data-l="With him"><b class="num" style="font-size:17px">${crewWith(n).length}</b>
-          <div>${splitHTML(cf)}</div></td>
+          <span class="brk">(${splitHTML(cf)})</span></td>
         <td data-l="His jobs">${js.length?js.map(x=>`<span class="jobno">${esc(x)}</span>`).join(" "):`<span class="muted">none</span>`}</td>
         <td data-l="" style="width:110px;text-align:right">${rf.ok?"":`<span class="chip crit"><i class="dot"></i>Over ratio</span>`}</td></tr>`;
     });
