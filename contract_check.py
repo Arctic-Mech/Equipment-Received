@@ -81,36 +81,52 @@ _PPL = [
     {"id": "p-cy",  "savedJobs": []},
     {"id": "p-dee", "savedJobs": None},
     {"id": "p-eve", "savedJobs": ["24-118", "x(1)!*'"]},
+    # asked for everything
+    {"id": "p-fay", "savedJobs": ["25-0150"], "pushScope": "all"},
+    {"id": "p-gus", "savedJobs": None, "pushScope": "all"},
+    {"id": "p-hal", "savedJobs": ["24-118", "25-0150", "26-0147", "27-0001"], "pushScope": "mine"},
 ]
 def _r(job, desc, date="2026-12-22", name="Riverside Medical"):
     return {"jobNumber": job, "jobName": name, "description": desc, "dateReceived": date}
+_MORNING = ([_r("25-0150", "Ductwork"), _r("25-0150", "Grilles"), _r("25-0150", "Grilles"),
+             _r("26-0147", "Pump", name="Harbor"), _r("24-118", "Telehandler", name=""),
+             _r("27-0001", "Boiler", name="Main St")]
+            + [_r("99-%04d" % i, f"Thing {i}", name="Other") for i in range(6)])
 PUSH_CASES = [
-    # one arrival, two people on the job
-    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", None],
+    # [rows, people, today, exclude, include_all]
+    # one arrival, two people on the job (and Fay, who is on it too)
+    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", None, False],
     # several on one job: count, first two, "+N more"; duplicates listed once but counted
-    [[_r("25-0150", "Ductwork"), _r("25-0150", "Grilles"), _r("25-0150", "Grilles"), _r("25-0150", "VAV boxes")], _PPL, "2026-12-22", None],
-    # two jobs, sorted; whitespace and case in job numbers
-    [[_r(" 26-0147", "Pump", name=""), _r("25-0150 ", "Duct")], _PPL, "2026-12-22", None],
+    [[_r("25-0150", "Ductwork"), _r("25-0150", "Grilles"), _r("25-0150", "Grilles"), _r("25-0150", "VAV boxes")], _PPL, "2026-12-22", None, False],
+    # two jobs: Ann is on both (one message for her), Bob and Fay on one
+    [[_r(" 26-0147", "Pump", name=""), _r("25-0150 ", "Duct")], _PPL, "2026-12-22", None, False],
     # whoever logged it is not told
-    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", "p-ann"],
-    # nobody on the job -> no message at all
-    [[_r("99-9999", "Orphan")], _PPL, "2026-12-22", None],
+    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", "p-ann", False],
+    # nobody on the job -> no message at all, and "everything" people stay quiet without include_all
+    [[_r("99-9999", "Orphan")], _PPL, "2026-12-22", None, False],
+    # ...but with include_all (the morning list) they get the summary
+    [[_r("99-9999", "Orphan")], _PPL, "2026-12-22", None, True],
+    # the morning list: a summary for Fay and Gus, per-job for the rest, Hal's four jobs batched
+    [_MORNING, _PPL, "2026-12-22", None, True],
+    [_MORNING, _PPL, "2026-12-22", None, False],
+    # everything on Fay's own job: she gets the job message, not a "0 others" summary
+    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", None, True],
     # too old: an edited row from last month is not news; the edge is exactly 3 days
-    [[_r("25-0150", "Old", date="2026-11-02"), _r("25-0150", "Edge", date="2026-12-19"), _r("25-0150", "Just past", date="2026-12-18")], _PPL, "2026-12-22", None],
+    [[_r("25-0150", "Old", date="2026-11-02"), _r("25-0150", "Edge", date="2026-12-19"), _r("25-0150", "Just past", date="2026-12-18")], _PPL, "2026-12-22", None, True],
     # undated / malformed dates never notify
-    [[_r("25-0150", "No date", date=""), _r("25-0150", "Bad", date="12/22/2026")], _PPL, "2026-12-22", None],
+    [[_r("25-0150", "No date", date=""), _r("25-0150", "Bad", date="12/22/2026")], _PPL, "2026-12-22", None, True],
     # long and non-BMP descriptions are cut the same way on both sides
-    [[_r("24-118", "Telehandler 😀 " + "x" * 60), _r("24-118", "Café Ø150 spiral " + "é" * 40)], _PPL, "2026-12-22", None],
+    [[_r("24-118", "Telehandler 😀 " + "x" * 60), _r("24-118", "Café Ø150 spiral " + "é" * 40)], _PPL, "2026-12-22", None, False],
     # empty descriptions
-    [[_r("24-118", ""), _r("24-118", "  ")], _PPL, "2026-12-22", None],
-    [[_r("24-118", "")], _PPL, "2026-12-22", None],
+    [[_r("24-118", ""), _r("24-118", "  ")], _PPL, "2026-12-22", None, False],
+    [[_r("24-118", "")], _PPL, "2026-12-22", None, False],
     # a job number with characters the URL has to escape (or must not)
-    [[_r("x(1)!*'", "Odd"), _r("x(1)!*'", "Odd two")], _PPL, "2026-12-22", None],
+    [[_r("x(1)!*'", "Odd"), _r("x(1)!*'", "Odd two")], _PPL, "2026-12-22", None, False],
     # more than the ceiling at once -> silence, not a flood
-    [[_r("25-0150", f"Row {i}") for i in range(151)], _PPL, "2026-12-22", None],
-    [[_r("25-0150", f"Row {i}") for i in range(150)], _PPL, "2026-12-22", None],
+    [[_r("25-0150", f"Row {i}") for i in range(151)], _PPL, "2026-12-22", None, True],
+    [[_r("25-0150", f"Row {i}") for i in range(150)], _PPL, "2026-12-22", None, True],
     # a bad "today" never throws
-    [[_r("25-0150", "Ductwork")], _PPL, "", None],
+    [[_r("25-0150", "Ductwork")], _PPL, "", None, True],
 ]
 
 
@@ -121,7 +137,7 @@ console.log(JSON.stringify({
   fmtDateKey: dates.map(d => fmtDateKey(d === null ? "" : d)),
   normJob:    jobs.map(j => normJob(j)),
   makeId:     ids.map(p => makeId(p.map(x => x === null ? "" : x))),
-  pushPlan:   pushes.map(([rows, people, today, ex]) => pushPlan(rows, people, today, ex === null ? undefined : ex)),
+  pushPlan:   pushes.map(([rows, people, today, ex, all]) => pushPlan(rows, people, today, ex === null ? undefined : ex, all)),
 }));
 """
 
@@ -189,8 +205,8 @@ def main():
         elif verbose:
             print(f"  ok  makeId({parts!r:.60}) = {a!r}")
 
-    for i, (rows, people, today, ex) in enumerate(PUSH_CASES):
-        a, b = js["pushPlan"][i], py["push_plan"](rows, people, today, ex)
+    for i, (rows, people, today, ex, inc) in enumerate(PUSH_CASES):
+        a, b = js["pushPlan"][i], py["push_plan"](rows, people, today, ex, inc)
         checks += 1
         if a != b:
             diffs.append(("pushPlan", f"case {i}", json.dumps(a, ensure_ascii=False), json.dumps(b, ensure_ascii=False)))

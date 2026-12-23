@@ -908,6 +908,11 @@
   .push-card .pc-btns{display:flex;gap:8px;margin-top:11px}
   .push-card .pc-on{flex:1;background:var(--hivis);color:#fff;font-family:'Barlow Condensed';font-weight:700;letter-spacing:.05em;text-transform:uppercase;font-size:15px;padding:12px;border-radius:10px;min-height:48px}
   .push-card .pc-no{font-size:13px;color:var(--steel);padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);min-height:48px}
+  .push-card .pc-opt{display:flex;align-items:flex-start;gap:11px;margin-top:9px;padding:11px 12px;background:var(--card);border:1.5px solid var(--line);border-radius:10px;cursor:pointer}
+  .push-card .pc-opt:has(input:checked){border-color:var(--hivis)}
+  .push-card .pc-opt input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--hivis);flex:none}
+  .push-card .pc-opt b{display:block;font-size:14px;color:var(--ink)}
+  .push-card .pc-opt small{display:block;font-size:12.5px;color:var(--steel);line-height:1.35;margin-top:2px}
   .push-line{display:flex;align-items:center;gap:10px;margin:0 14px 8px;padding:8px 12px;font-size:12.5px;color:var(--steel)}
   .push-line .pl-txt{flex:1;min-width:0;line-height:1.35}
   .push-line .pl-btn{font-size:12.5px;color:var(--ink);padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);flex:none;min-height:40px}

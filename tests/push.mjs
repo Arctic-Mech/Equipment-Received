@@ -96,8 +96,27 @@ const writes=(page,coll,id)=>page.evaluate(([c,i])=>(window.__WRITES||[]).filter
   const rec=devs?Object.values(devs)[0]:null;
   chk(rec && rec.endpoint==="https://web.push.apple.com/fake-1" && rec.keys?.auth==="fake_auth" && rec.deviceId===Object.keys(devs)[0],
     `subscription not stored per person per device: ${JSON.stringify(w)}`);
-  chk(/on/.test(await cardText(page)) && await page.locator("#pushCard [data-push='off']").count()===1, `on state wrong: ${await cardText(page)}`);
+  // next it asks what to be notified about, with "Just my jobs" already picked
+  const ask=await cardText(page);
+  chk(/What do you want to be notified about/.test(ask) && /Just my jobs/.test(ask) && /Everything/.test(ask), `scope question missing: ${ask}`);
+  chk(await page.locator("#pushCard input[value='mine']").isChecked(), "Just my jobs is not the default");
+  // pick Everything and save it on the person, so it follows them to every device
+  await page.locator("#pushCard label.pc-opt", {hasText:"Everything"}).click();
+  await page.locator("#pushCard [data-push='scope']").click();
+  await page.waitForTimeout(400);
+  const pw=await writes(page,"people",ME);
+  chk(pw.some(d=>d.pushScope==="all"), `the choice was not saved on the person: ${JSON.stringify(pw)}`);
+  const on=await cardText(page);
+  chk(/on/.test(on) && /everything/i.test(on) && await page.locator("#pushCard [data-push='change']").count()===1, `on state wrong: ${on}`);
+  // Change brings the choice back, now with Turn off. Back to just my jobs:
+  await page.locator("#pushCard [data-push='change']").click();
+  chk(await page.locator("#pushCard input[value='all']").isChecked(), "Change didn't show the current choice");
+  await page.locator("#pushCard label.pc-opt", {hasText:"Just my jobs"}).click();
+  await page.locator("#pushCard [data-push='scope']").click();
+  await page.waitForTimeout(400);
+  chk(/just my jobs/i.test(await cardText(page)), `switching back to just my jobs didn't stick: ${await cardText(page)}`);
   // and off again: this device only, written as null so the worker skips it
+  await page.locator("#pushCard [data-push='change']").click();
   await page.locator("#pushCard [data-push='off']").click();
   await page.waitForTimeout(400);
   const w2=await writes(page,"config","push-subs");
@@ -105,6 +124,29 @@ const writes=(page,coll,id)=>page.evaluate(([c,i])=>(window.__WRITES||[]).filter
   chk(Object.values(last).length===1 && Object.values(last)[0]===null, `turn off didn't null this device: ${JSON.stringify(last)}`);
   chk(await page.evaluate(()=>window.__UNSUB===true), "the browser subscription was not released");
   chk(/off/i.test(await cardText(page)) && await page.locator("#pushCard [data-push='on']").count()===1, `off state lost its way back on: ${await cardText(page)}`);
+  await ctx.close();
+}
+
+/* ---- 2b. the same offer on the Arrivals tab, which is where most people start ---- */
+{
+  const { ctx, page } = await open();
+  await page.waitForFunction(()=>document.getElementById("pushCardFeed").innerText.trim()!=="",null,{timeout:8000}).catch(()=>{});
+  const t=await page.evaluate(()=>document.getElementById("pushCardFeed").innerText);
+  chk(/Get a notification/.test(t) && await page.locator("#pushCardFeed [data-push='on']").isVisible(), `no offer on Arrivals: ${t}`);
+  await page.locator("#pushCardFeed [data-push='on']").click();
+  await page.waitForTimeout(500);
+  chk(await page.locator("#pushCardFeed input[value='mine']").isChecked(), "Arrivals: no scope question after turning on");
+  await page.locator("#pushCardFeed [data-push='scope']").click();
+  await page.waitForTimeout(400);
+  // once decided, the main tab is clean again
+  chk((await page.evaluate(()=>document.getElementById("pushCardFeed").innerText.trim()))==="", "Arrivals still shows the card after it was set up");
+  await ctx.close();
+}
+{
+  const { ctx, page } = await open();
+  await page.waitForFunction(()=>document.getElementById("pushCardFeed").innerText.trim()!=="",null,{timeout:8000}).catch(()=>{});
+  await page.locator("#pushCardFeed [data-push='hide']").click();
+  chk((await page.evaluate(()=>document.getElementById("pushCardFeed").innerText.trim()))==="", "Not now on Arrivals left something behind");
   await ctx.close();
 }
 
@@ -159,6 +201,15 @@ const writes=(page,coll,id)=>page.evaluate(([c,i])=>(window.__WRITES||[]).filter
   chk(st.jobs, "?job= did not open My Jobs");
   chk(st.picked==="26-0147", `?job= did not pick the job: ${st.picked}`);
   chk(st.q==="", `?job= was left in the address bar (a reload would jump again): ${st.q}`);
+  await ctx.close();
+}
+
+/* ---- 7. the summary notifications open the right tab ---- */
+for(const [q,view] of [["?view=feed","feed"],["?view=jobs","jobs"]]){
+  const { ctx, page } = await open({url:"/"+q});
+  await page.waitForTimeout(400);
+  chk(await page.evaluate(v=>document.getElementById("view-"+v).classList.contains("active"),view), `${q} did not open ${view}`);
+  chk(await page.evaluate(()=>location.search)==="", `${q} was left in the address bar`);
   await ctx.close();
 }
 
