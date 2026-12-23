@@ -405,7 +405,7 @@ function refreshIconBadge(){ ICON_BADGE=-1; updateNotif(); }
 function clearNotif(){ if(!confirm("Clear all new-arrival alerts on My Jobs?\n\nThis clears them on your phone and your computer."))return; SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); updateNotif(); renderJobs(); toast("All cleared"); }
 
 /* ---------- Sync ---------- */
-const APP_VERSION="7.6";
+const APP_VERSION="7.7";
 // "cache" means the offline cache answered — real rows, but as of the last time there was
 // signal. Saying "Live" there would be a lie, and on a job site knowing your data is stale
 // is the whole point.
@@ -1473,10 +1473,15 @@ let applyingAccess=false;
    only for them. It is built here rather than sitting hidden in index.html, so for everyone
    else it is not in the page at all — nothing to see in the nav and nothing to read in the
    source. Re-checked on every applyAccess(), so signing in or out puts it right. */
+/* The Look-Ahead and Manpower tabs are switched off while they are not in use. Nothing is
+   deleted: lookahead.html and super.html still work by their own address, and setting this to
+   true puts both tabs back exactly as they were. */
+const SHOW_CREW_TABS=false;
 function syncSuperTab(){
   const nav=document.querySelector(".tabs"); if(!nav) return;
+  const la=$("laTab"); if(la) la.hidden=!SHOW_CREW_TABS;
   const existing=$("superTab");
-  if(!isSuper(USER)){ if(existing) existing.remove(); return; }
+  if(!SHOW_CREW_TABS || !isSuper(USER)){ if(existing) existing.remove(); return; }
   if(existing) return;
   const a=document.createElement("a");
   a.className="tab"; a.id="superTab"; a.href="super.html";
