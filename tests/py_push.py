@@ -148,6 +148,21 @@ d2 = DelDB(store); ei._delete_missing(d2, "arrivals", {"a2"}, existing=pre)
 chk(sorted(d1.deleted) == sorted(d2.deleted) == ["a1"], f"pre-read changed what is deleted: {d1.deleted} vs {d2.deleted}")
 chk(d2.streams == 0, "with a pre-read handed in, the collection was read a second time")
 
+# ---- 6. the morning list: someone who asked for everything gets ONE summary, not one per job ----
+db = FakeDB({"people": {"p-ann": {"savedJobs": ["25-0150"]},
+                        "p-all": {"savedJobs": ["25-0150"], "pushScope": "all"}}})
+docs = {"n1": row("25-0150", "Grilles"), "n2": row("25-0150", "Duct"), "n3": row("26-0147", "Pump"),
+        "n4": row("99-0001", "Valve"), "n5": row("99-0002", "Pipe")}
+ei.queue_arrival_pushes(db, docs, [("old", "email-auto")])
+items = list(db.store["config"]["push-outbox"]["pending"].values())
+mine = [i for i in items if "p-all" in i["to"]]
+chk(len(mine) == 1, f"the everything person should get one message, got {len(mine)}")
+chk(mine and mine[0]["title"] == "5 new arrivals" and mine[0]["body"] == "2 on your jobs, 3 others"
+    and mine[0]["url"] == "?view=feed", f"wrong summary: {mine}")
+ann = [i for i in items if "p-ann" in i["to"]]
+chk(len(ann) == 1 and ann[0]["title"] == "25-0150 Riverside", f"just-my-jobs person got the wrong thing: {ann}")
+chk(len(db.store["config"]["push-outbox"]["pending"]) == 2, "messages overwrote each other in the queue")
+
 print("=" * 50)
 if fails:
     print("FAILURES:"); [print("  -", f) for f in fails]; sys.exit(1)

@@ -133,15 +133,18 @@ def fmt_date_key(d):
 PUSH_RECENT_DAYS = 3
 PUSH_MAX_ROWS = 150
 PUSH_DESC_MAX = 40
+PUSH_JOBS_SHOWN = 3
 
 
-def push_plan(rows, people, today, exclude=None):
+def push_plan(rows, people, today, exclude=None, include_all=False):
     """Mirror of pushPlan() in format.js: who to notify about new arrivals, and what to say.
 
-    One message per job, sorted by job: {job, to, title, body, url, tag}. Only rows received in
-    the last PUSH_RECENT_DAYS count (an old row edited on the sheet gets a new id but is not news),
-    and more than PUSH_MAX_ROWS new rows at once means the sheet changed shape, not that a truck
-    came — say nothing rather than flood every phone. contract_check.py holds this to the JS.
+    One notification per person per import, never one per item; people who would get the same
+    words share one message: [{to, title, body, url, tag}]. People whose pushScope is "all" get a
+    summary of everything ("12 new arrivals" / "3 on your jobs, 9 others") — only when
+    include_all, which only the email import passes. Everyone else hears about their own jobs.
+    Only rows received in the last PUSH_RECENT_DAYS count, and more than PUSH_MAX_ROWS new rows at
+    once sends nothing. contract_check.py holds this to the JS.
     """
     from urllib.parse import quote
     try:
@@ -159,19 +162,19 @@ def push_plan(rows, people, today, exclude=None):
         job = norm_job(r.get("jobNumber"))
         if job:
             groups.setdefault(job, []).append(r)
+    jobs = sorted(groups)
+    total = sum(len(groups[j]) for j in jobs)
+    if not total:
+        return []
+
+    def plural(n, word):
+        return f"{n} {word}{'' if n == 1 else 's'}"
 
     def cut(s):
         return s[:PUSH_DESC_MAX - 1].rstrip() + "…" if len(s) > PUSH_DESC_MAX else s
 
-    out = []
-    for job in sorted(groups):
+    def one_job(job):
         items = groups[job]
-        to = sorted(p["id"] for p in (people or [])
-                    if p and p.get("id") and p.get("id") != exclude
-                    and isinstance(p.get("savedJobs"), list)
-                    and any(norm_job(j) == job for j in p["savedJobs"]))
-        if not to:
-            continue
         name = next((str(r.get("jobName") or "").strip() for r in items
                      if str(r.get("jobName") or "").strip()), "")
         descs = []
@@ -187,9 +190,38 @@ def push_plan(rows, people, today, exclude=None):
         else:
             body = f"{n} new arrivals" + (f": {', '.join(shown)}" + (f", +{more} more" if more > 0 else "")
                                           if shown else "")
-        out.append({"job": job, "to": to, "title": f"{job} {name}".strip(), "body": body,
-                    "url": "?job=" + quote(job, safe="!*'()"), "tag": "job-" + job})
-    return out
+        return {"title": f"{job} {name}".strip(), "body": body,
+                "url": "?job=" + quote(job, safe="!*'()"), "tag": "job-" + job}
+
+    msgs = {}
+    ppl = sorted((p for p in (people or []) if p and p.get("id") and p.get("id") != exclude),
+                 key=lambda p: p["id"])
+    for p in ppl:
+        saved_list = p.get("savedJobs") if isinstance(p.get("savedJobs"), list) else []
+        saved = {norm_job(j) for j in saved_list}
+        mine_jobs = [j for j in jobs if j in saved]
+        mine = sum(len(groups[j]) for j in mine_jobs)
+        others = total - mine
+        m = None
+        if include_all and p.get("pushScope") == "all" and others > 0:
+            m = {"title": plural(total, "new arrival"),
+                 "body": f"{mine} on your jobs, {plural(others, 'other')}" if mine else "None on your jobs",
+                 "url": "?view=feed", "tag": "arrivals"}
+        elif len(mine_jobs) == 1:
+            m = one_job(mine_jobs[0])
+        elif len(mine_jobs) > 1:
+            more = len(mine_jobs) - PUSH_JOBS_SHOWN
+            m = {"title": f"{mine} new arrivals on your jobs",
+                 "body": ", ".join(f"{j} ({len(groups[j])})" for j in mine_jobs[:PUSH_JOBS_SHOWN])
+                         + (f", +{more} more" if more > 0 else ""),
+                 "url": "?view=jobs", "tag": "my-jobs"}
+        if not m:
+            continue
+        key = (m["title"], m["body"], m["url"], m["tag"])
+        if key not in msgs:
+            msgs[key] = {"to": [], **m}
+        msgs[key]["to"].append(p["id"])
+    return list(msgs.values())
 
 
 # ---------------------------------------------------------------------------
@@ -914,26 +946,28 @@ def queue_arrival_pushes(db, a_docs, existing):
     if not fresh:
         print("  Notifications: no new arrivals.")
         return 0
-    people = [{"id": s.id, "savedJobs": (s.to_dict() or {}).get("savedJobs")}
+    people = [{"id": s.id, "savedJobs": (s.to_dict() or {}).get("savedJobs"),
+               "pushScope": (s.to_dict() or {}).get("pushScope")}
               for s in db.collection("people").stream()]
     try:
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo(PUSH_TZ)).date().isoformat()
     except Exception:
         today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-    plan = push_plan(fresh, people, today)
+    # include_all: this is the morning list, so people who asked for everything get their summary.
+    plan = push_plan(fresh, people, today, None, True)
     if not plan:
         print(f"  Notifications: {len(fresh)} new arrival(s), but nobody to tell "
               f"(not on anyone's My Jobs, older than {PUSH_RECENT_DAYS} days, or over {PUSH_MAX_ROWS} at once).")
         return 0
     created = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     pending = {}
-    for m in plan:
-        item_id = "imp-" + make_id([created, m["job"]])[1:]
+    for i, m in enumerate(plan):
+        item_id = "imp-" + make_id([created, str(i), m["tag"]])[1:]
         pending[item_id] = {"to": m["to"], "kind": "arrival", "title": m["title"], "body": m["body"],
                             "url": m["url"], "tag": m["tag"], "createdAt": created}
     db.collection("config").document("push-outbox").set({"pending": pending}, merge=True)
-    print(f"  Notifications: queued {len(pending)} job message(s) for "
+    print(f"  Notifications: queued {len(pending)} message(s) for "
           f"{len({p for m in plan for p in m['to']})} people.")
     if PUSH_SENDER_URL:
         import urllib.request

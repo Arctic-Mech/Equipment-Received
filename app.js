@@ -405,7 +405,7 @@ function refreshIconBadge(){ ICON_BADGE=-1; updateNotif(); }
 function clearNotif(){ if(!confirm("Clear all new-arrival alerts on My Jobs?\n\nThis clears them on your phone and your computer."))return; SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); updateNotif(); renderJobs(); toast("All cleared"); }
 
 /* ---------- Sync ---------- */
-const APP_VERSION="7.7";
+const APP_VERSION="7.8";
 // "cache" means the offline cache answered — real rows, but as of the last time there was
 // signal. Saying "Live" there would be a lie, and on a job site knowing your data is stale
 // is the whole point.
@@ -443,7 +443,7 @@ function startSync(){
      until seenIds was added to it. It is carried for the signed-in person only: every other
      person's acknowledged list is none of this device's business, and at a few hundred people it
      would be the largest thing held in memory for no reason. */
-  onSnapshot(collection(db,"people"),snap=>{ const l=[]; snap.forEach(d=>{const v=d.data(); const mine=USER&&d.id===USER.id; l.push({id:d.id,first:v.first||"",last:v.last||"",nameNorm:v.nameNorm||"",email:v.email||"",laRole:v.laRole||"",laTrade:v.laTrade||"",access:v.access||"",perms:v.perms||null,savedJobs:v.savedJobs||null,removedJobs:v.removedJobs||null,jobOrder:v.jobOrder||null,seenInit:mine?!!v.seenInit:false,seenIds:mine&&Array.isArray(v.seenIds)?v.seenIds:null,lastSeen:tsMs(v.lastSeen)});}); PEOPLE=l; onPeople(); resolvePendingHash(); if(typeof applyAccess==="function")applyAccess(); if(typeof renderPeople==="function" && $("peopleModal") && $("peopleModal").classList.contains("show")) renderPeople(); }, e=>fbNoteError(e,"people"));
+  onSnapshot(collection(db,"people"),snap=>{ const l=[]; snap.forEach(d=>{const v=d.data(); const mine=USER&&d.id===USER.id; l.push({id:d.id,first:v.first||"",last:v.last||"",nameNorm:v.nameNorm||"",email:v.email||"",laRole:v.laRole||"",laTrade:v.laTrade||"",access:v.access||"",perms:v.perms||null,savedJobs:v.savedJobs||null,pushScope:v.pushScope||"",removedJobs:v.removedJobs||null,jobOrder:v.jobOrder||null,seenInit:mine?!!v.seenInit:false,seenIds:mine&&Array.isArray(v.seenIds)?v.seenIds:null,lastSeen:tsMs(v.lastSeen)});}); PEOPLE=l; onPeople(); renderPushCard(); resolvePendingHash(); if(typeof applyAccess==="function")applyAccess(); if(typeof renderPeople==="function" && $("peopleModal") && $("peopleModal").classList.contains("show")) renderPeople(); }, e=>fbNoteError(e,"people"));
   onSnapshot(collection(db,"shares"),snap=>{ const l=[]; snap.forEach(d=>{const v=d.data(); l.push({id:d.id,toId:v.toId||"",toName:v.toName||"",fromName:v.fromName||"",jobNumber:v.jobNumber||"",jobName:v.jobName||"",status:v.status||"pending"});}); SHARES=l; renderJobs(); }, e=>fbNoteError(e,"shares"));
   onSnapshot(collection(db,"webductEquip"),snap=>{ const l=[]; snap.forEach(d=>{const v=d.data(); l.push({docId:d.id, ...v});}); WD_EQUIP=l; renderDeliveries(); renderFeed(); }, e=>fbNoteError(e,"webductEquip"));
   onSnapshot(collection(db,"webductOrders"),snap=>{ const l=[]; snap.forEach(d=>{const v=d.data(); l.push({docId:d.id, ...v});}); WD_ORDERS=l; if(typeof autoLinkOrderedJobs==="function") autoLinkOrderedJobs(); renderDeliveries(); }, e=>fbNoteError(e,"webductOrders"));
@@ -801,53 +801,73 @@ function renderIdentity(){
   else card.classList.remove("on");
 }
 /* ---------- Phone notifications ----------
-   One card on My Jobs that only ever shows one plain next step:
+   The card sits on Arrivals and on My Jobs and only ever shows one plain next step:
      iPhone in Safari   -> put it on the Home Screen first (Apple's rule; the steps are shown)
      ready, not on      -> one button
-     on                 -> a quiet line with a way to turn it off
-     blocked            -> where to unblock it
-   "Not now" folds the big card into the same quiet line, so it can still be turned on later.
-   PUSH_ON is what this device last reported; null until the service worker answers. */
-let PUSH_ON=null, PUSH_BUSY=false;
-const PUSH_HIDE_KEY="er_push_hide";
+     just turned on     -> "Just my jobs" (picked) or "Everything"
+     on                 -> My Jobs: a quiet line saying which, with Change. Arrivals: nothing.
+     blocked            -> My Jobs: where to unblock it
+   "Not now" folds it away on both (My Jobs keeps a quiet line so it can be turned on later), so
+   the main tab is never cluttered once someone has decided.
+   PUSH_ON is what this device last reported; null until the service worker answers.
+   The choice is saved on the person (people/{id}.pushScope), so it follows them to every device:
+   "all" = everything, anything else = just their jobs. */
+const PUSH_HIDE_KEY="er_push_hide", PUSH_ON_KEY="er_push_on";
+// Start from what this device said last time, so the card is right the moment the page opens;
+// the service worker's answer (refreshPush) replaces it a moment later.
+let PUSH_ON=(()=>{ try{ const v=localStorage.getItem(PUSH_ON_KEY); return v==="1"?true:v==="0"?false:null; }catch(_){ return null; } })();
+let PUSH_BUSY=false, PUSH_CHOOSE=false;
+function rememberPushOn(){ try{ localStorage.setItem(PUSH_ON_KEY,PUSH_ON?"1":"0"); }catch(_){ /* private mode */ } }
 function pushHidden(){ try{ return localStorage.getItem(PUSH_HIDE_KEY)==="1"; }catch(_){ return false; } }
+function myPushScope(){ const me=USER&&PEOPLE.find(p=>p.id===USER.id); return me&&me.pushScope==="all"?"all":"mine"; }
 async function refreshPush(){
   const was=PUSH_ON;
-  PUSH_ON=await isSubscribed().catch(()=>false);
+  PUSH_ON=await isSubscribed().catch(()=>false); rememberPushOn();
   if(PUSH_ON!==was) renderPushCard();
 }
 const PUSH_HEAD=`<div class="pc-head"><span class="pc-ico">🔔</span><b>Get a notification when something comes in on your jobs</b></div>`;
-function renderPushCard(){
-  const wrap=$("pushCard"); if(!wrap)return;
-  if(!USER || VIEW_AS){ wrap.innerHTML=""; return; }
+function pushChoiceHTML(where){
+  const sc=myPushScope();
+  const opt=(val,title,sub)=>`<label class="pc-opt"><input type="radio" name="pushScope-${where}" value="${val}" ${sc===val?"checked":""}><span><b>${title}</b><small>${sub}</small></span></label>`;
+  return `<div class="push-card"><div class="pc-head"><span class="pc-ico">🔔</span><b>What do you want to be notified about?</b></div>
+    ${opt("mine","Just my jobs","When something comes in on a job in My Jobs.")}
+    ${opt("all","Everything","Once each morning when the new list comes in. For example: 12 new arrivals, 3 on your jobs, 9 others.")}
+    <div class="pc-btns"><button class="pc-on" data-push="scope">Done</button>${PUSH_CHOOSE==="change"?`<button class="pc-no" data-push="off">Turn off</button>`:""}</div></div>`;
+}
+function pushCardHTML(where){
+  if(!USER || VIEW_AS) return "";
   const st=pushSupport().state;
+  if(st==="unsupported") return "";
+  if(PUSH_ON && PUSH_CHOOSE) return pushChoiceHTML(where);
   const line=(txt,btn,what)=>`<div class="push-line"><span class="pl-txt">🔔 ${txt}</span>${btn?`<button class="pl-btn" data-push="${what}">${btn}</button>`:""}</div>`;
-  let html="";
-  if(st==="unsupported") html="";
-  else if(PUSH_ON) html=line("Notifications are <b>on</b> for this device.","Turn off","off");
-  else if(st==="denied") html=line("Notifications are blocked. To get them, allow notifications for this site in your phone's Settings.");
-  else if(pushHidden()) html=line("Notifications are off.","Turn on",st==="ready"?"on":"show");
-  else if(st==="needs-install"){
+  if(PUSH_ON) return where==="jobs" ? line(`Notifications are on: <b>${myPushScope()==="all"?"everything":"just my jobs"}</b>.`,"Change","change") : "";
+  if(st==="denied") return where==="jobs" ? line("Notifications are blocked. To get them, allow notifications for this site in your phone's Settings.") : "";
+  if(pushHidden()) return where==="jobs" ? line("Notifications are off.","Turn on",st==="ready"?"on":"show") : "";
+  if(st==="needs-install"){
     // The same three steps the tutorial shows. TUT_SAVE_IOS is declared further down the file, so a
     // render during start-up (before that line has run) falls back to one sentence.
     let steps=`<p class="pc-txt">Tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>`;
     try{ steps=TUT_SAVE_IOS.slice(TUT_SAVE_IOS.indexOf("<ol"),TUT_SAVE_IOS.indexOf("</ol>")+5); }catch(_){ /* not declared yet */ }
-    html=`<div class="push-card">${PUSH_HEAD}
+    return `<div class="push-card">${PUSH_HEAD}
       <p class="pc-txt">On iPhone this only works from the Home Screen. Do this once:</p>${steps}
       <p class="pc-txt">Then open it from the new icon and tap <b>Turn on</b>.</p>
       <div class="pc-btns"><button class="pc-no" data-push="hide">Not now</button></div></div>`;
   }
-  else if(PUSH_ON===false){
-    html=`<div class="push-card">${PUSH_HEAD}
+  // null (no answer yet, first visit) shows the offer too: if this device was in fact already on,
+  // tapping it just confirms the existing subscription.
+  return `<div class="push-card">${PUSH_HEAD}
       <div class="pc-btns"><button class="pc-on" data-push="on">Turn on</button><button class="pc-no" data-push="hide">Not now</button></div></div>`;
-  }
-  wrap.innerHTML=html;
+}
+function renderPushCard(){
+  const j=$("pushCard"); if(j) j.innerHTML=pushCardHTML("jobs");
+  const f=$("pushCardFeed"); if(f) f.innerHTML=pushCardHTML("feed");
 }
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-push]"); if(!b)return;
   const what=b.dataset.push;
   if(what==="hide"){ try{ localStorage.setItem(PUSH_HIDE_KEY,"1"); }catch(_){} renderPushCard(); return; }
   if(what==="show"){ try{ localStorage.removeItem(PUSH_HIDE_KEY); }catch(_){} renderPushCard(); return; }
+  if(what==="change"){ PUSH_CHOOSE="change"; renderPushCard(); return; }
   if(PUSH_BUSY||!USER||!fbReady)return;
   if(what==="off" && !confirm("Turn off notifications on this device?"))return;
   PUSH_BUSY=true; b.disabled=true;
@@ -855,33 +875,49 @@ document.addEventListener("click",async e=>{
     if(what==="on"){
       // Straight from the tap: iPhone refuses a permission request made any other way.
       const r=await subscribe(db,USER.id);
-      if(r.ok){ PUSH_ON=true; toast("Notifications on"); } else toast(r.reason||"Couldn't turn notifications on");
+      if(r.ok){ PUSH_ON=true; rememberPushOn(); PUSH_CHOOSE="new"; } else toast(r.reason||"Couldn't turn notifications on");
+    }else if(what==="scope"){
+      const picked=b.closest(".push-card").querySelector("input[type=radio]:checked");
+      const scope=picked&&picked.value==="all"?"all":"mine";
+      await setDoc(doc(db,"people",USER.id),{pushScope:scope},{merge:true});
+      const me=PEOPLE.find(p=>p.id===USER.id); if(me) me.pushScope=scope;
+      PUSH_CHOOSE=false;
+      toast(scope==="all"?"You'll be notified about everything":"You'll be notified about your jobs");
     }else if(what==="off"){
-      await unsubscribe(db,USER.id); PUSH_ON=false;
+      await unsubscribe(db,USER.id); PUSH_ON=false; rememberPushOn(); PUSH_CHOOSE=false;
       try{ localStorage.setItem(PUSH_HIDE_KEY,"1"); }catch(_){}
       toast("Notifications off");
     }
-  }finally{ PUSH_BUSY=false; b.disabled=false; renderPushCard(); }
+  }catch(err){ console.error(err); toast("Couldn't save that. Check your connection."); }
+  finally{ PUSH_BUSY=false; b.disabled=false; renderPushCard(); }
 });
 
-/* Tell the people on a job that something came in. `rows` are only the arrivals new in this save;
-   pushPlan (format.js, held to the importer's push_plan by contract_check.py) decides who and what
-   to say. Whoever logged it is left out. Never throws and never holds up the save. */
+/* Tell people that something came in. `rows` are only the arrivals new in this save; pushPlan
+   (format.js, held to the importer's push_plan by contract_check.py) decides who and what to say.
+   Whoever logged it is left out. The "everything" summary is the morning list's job, so it is
+   not sent from here. Never throws and never holds up the save. */
 function announceArrivals(rows){
   try{
     if(!fbReady||!rows.length)return;
-    const plan=pushPlan(rows,PEOPLE.map(p=>({id:p.id,savedJobs:p.savedJobs})),todayIso(),USER?USER.id:undefined);
+    const plan=pushPlan(rows,PEOPLE.map(p=>({id:p.id,savedJobs:p.savedJobs,pushScope:p.pushScope})),todayIso(),USER?USER.id:undefined,false);
     plan.forEach(m=>{ void notifyPeople(db,m.to,{title:m.title,body:m.body,url:m.url,tag:m.tag}); });
   }catch(e){ console.warn("notification not queued",e); }
 }
 
-/* A tapped notification lands as ?job=25-0150 (fresh open), or as a message from the service
-   worker when the app was already open. Either way: My Jobs, that job picked. */
+/* A tapped notification lands as ?job=25-0150 / ?view=jobs / ?view=feed (fresh open), or as a
+   message from the service worker when the app was already open. */
 function openJobFromLink(job){
   job=normJob(job||""); if(!job)return;
   VIEW_AS=null; setView("jobs");
   if(MY_JOBS.includes(job)) MJ_SEL=job;
   renderJobs(); window.scrollTo({top:0});
+}
+function openFromLink(url){
+  const q=(()=>{ try{ return new URL(url,location.href).searchParams; }catch(_){ return new URLSearchParams(); } })();
+  if(q.get("job")) return openJobFromLink(q.get("job"));
+  const v=q.get("view");
+  if(v==="jobs"){ VIEW_AS=null; MJ_SEL=""; setView("jobs"); renderJobs(); window.scrollTo({top:0}); }
+  else if(v==="feed"){ setView("feed"); window.scrollTo({top:0}); }
 }
 function jobFromUrl(url){ try{ return new URL(url,location.href).searchParams.get("job")||""; }catch(_){ return ""; } }
 
@@ -5257,11 +5293,13 @@ registerWorker().then(()=>refreshPush()).catch(()=>{ PUSH_ON=false; renderPushCa
 if("serviceWorker" in navigator){
   navigator.serviceWorker.addEventListener("message",e=>{
     const m=e.data||{};
-    if(m.type==="open") openJobFromLink(jobFromUrl(m.url));
+    if(m.type==="open") openFromLink(m.url);
     else if(m.type==="push") refreshIconBadge();
   });
 }
 { const j=jobFromUrl(location.href);
+  const v=new URLSearchParams(location.search).get("view");
+  if(!j && v){ history.replaceState(null,"",location.pathname+location.hash); openFromLink("?view="+v); }
   if(j){
     history.replaceState(null,"",location.pathname+location.hash); openJobFromLink(j);
     // My Jobs may not have loaded yet; pick the job once it has.

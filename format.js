@@ -100,13 +100,23 @@ function money(v){ if(v===""||v==null)return"—"; const s=String(v).trim(); if(
    Excel upload) and the email importer both decide this, and contract_check.py runs both over
    the same cases and fails on any difference.
 
-   rows    the arrivals that are NEW in this save/import: {jobNumber, jobName, description, dateReceived}
-   people  [{id, savedJobs}] — savedJobs is each person's My Jobs list, the same one the NEW
-           marks in the app are worked out from, so a push and a NEW mark always agree
-   today   "YYYY-MM-DD"
-   exclude a person id never to notify — whoever logged it already knows
+   rows        the arrivals that are NEW in this save/import: {jobNumber, jobName, description, dateReceived}
+   people      [{id, savedJobs, pushScope}] — savedJobs is each person's My Jobs list (the same
+               list the NEW marks come from); pushScope is "all" for people who asked to hear
+               about everything, anything else means just their jobs
+   today       "YYYY-MM-DD"
+   exclude     a person id never to notify — whoever logged it already knows
+   includeAll  true only for the morning email import: that is when "everything" people get
+               their one summary. A single hand-logged item doesn't buzz the whole company.
 
-   Returns one message per job: [{job, to, title, body, url, tag}], sorted by job.
+   One notification per person per save, never one per item. People who would get the same
+   words share one message: [{to, title, body, url, tag}], in order of the first person (by id).
+
+   The words are short and plain, the way a person would text it:
+     one job, one item     "25-0150 Riverside Medical" / "New arrival: Fire dampers"
+     one job, several      "25-0150 Riverside Medical" / "4 new arrivals: Ductwork, Grilles, +2 more"
+     several of my jobs    "5 new arrivals on your jobs" / "25-0150 (3), 26-0147 (2)"
+     everything            "12 new arrivals" / "3 on your jobs, 9 others"
 
    Guard rails, each a mistake that would otherwise reach everybody's lock screen:
      - only rows received in the last PUSH_RECENT_DAYS. An old row whose description was
@@ -116,7 +126,8 @@ function money(v){ if(v===""||v==null)return"—"; const s=String(v).trim(); if(
 const PUSH_RECENT_DAYS = 3;
 const PUSH_MAX_ROWS = 150;
 const PUSH_DESC_MAX = 40;
-function pushPlan(rows, people, today, exclude){
+const PUSH_JOBS_SHOWN = 3;
+function pushPlan(rows, people, today, exclude, includeAll){
   const t=Date.parse(String(today||"")+"T00:00:00Z");
   if(!Number.isFinite(t)) return [];
   const cutoff=new Date(t-PUSH_RECENT_DAYS*86400000).toISOString().slice(0,10);
@@ -128,22 +139,45 @@ function pushPlan(rows, people, today, exclude){
     if(!groups.has(job)) groups.set(job,[]);
     groups.get(job).push(r);
   }
+  const jobs=[...groups.keys()].sort();
+  const total=jobs.reduce((n,j)=>n+groups.get(j).length,0);
+  if(!total) return [];
+  const plural=(n,word)=>`${n} ${word}${n===1?"":"s"}`;
   const cut=s=>{ const ch=Array.from(s); return ch.length>PUSH_DESC_MAX ? ch.slice(0,PUSH_DESC_MAX-1).join("").trimEnd()+"…" : s; };
-  const out=[];
-  for(const job of [...groups.keys()].sort()){
+  const oneJob=job=>{
     const list=groups.get(job);
-    const to=(people||[]).filter(p=>p && p.id && p.id!==exclude && Array.isArray(p.savedJobs)
-      && p.savedJobs.some(j=>normJob(j)===job)).map(p=>p.id).sort();
-    if(!to.length) continue;
     const name=(list.map(r=>String(r.jobName||"").trim()).find(Boolean))||"";
     const descs=[]; for(const r of list){ const d=String(r.description||"").trim(); if(d && !descs.includes(d)) descs.push(d); }
     const shown=descs.slice(0,2).map(cut), n=list.length, more=n-shown.length;
     const body = n===1
       ? (shown[0] ? `New arrival: ${shown[0]}` : "New arrival on this job")
       : `${n} new arrivals` + (shown.length ? `: ${shown.join(", ")}${more>0?`, +${more} more`:""}` : "");
-    out.push({ job, to, title:(job+" "+name).trim(), body, url:"?job="+encodeURIComponent(job), tag:"job-"+job });
+    return { title:(job+" "+name).trim(), body, url:"?job="+encodeURIComponent(job), tag:"job-"+job };
+  };
+  const msgs=new Map();
+  const ppl=(people||[]).filter(p=>p && p.id && p.id!==exclude).slice().sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  for(const p of ppl){
+    const saved=new Set(Array.isArray(p.savedJobs)?p.savedJobs.map(j=>normJob(j)):[]);
+    const mineJobs=jobs.filter(j=>saved.has(j));
+    const mine=mineJobs.reduce((n,j)=>n+groups.get(j).length,0), others=total-mine;
+    let m=null;
+    if(includeAll && p.pushScope==="all" && others>0){
+      m={ title:plural(total,"new arrival"), body: mine ? `${mine} on your jobs, ${plural(others,"other")}` : "None on your jobs",
+          url:"?view=feed", tag:"arrivals" };
+    }else if(mineJobs.length===1){
+      m=oneJob(mineJobs[0]);
+    }else if(mineJobs.length>1){
+      const more=mineJobs.length-PUSH_JOBS_SHOWN;
+      m={ title:`${mine} new arrivals on your jobs`,
+          body: mineJobs.slice(0,PUSH_JOBS_SHOWN).map(j=>`${j} (${groups.get(j).length})`).join(", ")+(more>0?`, +${more} more`:""),
+          url:"?view=jobs", tag:"my-jobs" };
+    }
+    if(!m) continue;
+    const key=[m.title,m.body,m.url,m.tag].join("\u0000");
+    if(!msgs.has(key)) msgs.set(key,{to:[],...m});
+    msgs.get(key).to.push(p.id);
   }
-  return out;
+  return [...msgs.values()];
 }
 
 export {
