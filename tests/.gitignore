@@ -3,3 +3,7 @@ node_modules/
 *.png
 *.jpg
 *.pdf
+# The reference decryptor push-check.mjs tests the encryption against (MIT, one file, no deps).
+!vendor/
+vendor/*
+!vendor/http_ece-1.2.0.cjs

@@ -72,13 +72,56 @@ MAKEID_CASES = [
     ["  leading and trailing  ", "MiXeD CaSe", "", ""],
 ]
 
+# pushPlan / push_plan: who is told about new arrivals and what the notification says. Both the
+# website and the importer decide this; a difference means a phone hears about an arrival from one
+# path but not the other, or in different words.
+_PPL = [
+    {"id": "p-ann", "savedJobs": ["25-0150", " 26-0147 "]},
+    {"id": "p-bob", "savedJobs": ["25-0150"]},
+    {"id": "p-cy",  "savedJobs": []},
+    {"id": "p-dee", "savedJobs": None},
+    {"id": "p-eve", "savedJobs": ["24-118", "x(1)!*'"]},
+]
+def _r(job, desc, date="2026-12-22", name="Riverside Medical"):
+    return {"jobNumber": job, "jobName": name, "description": desc, "dateReceived": date}
+PUSH_CASES = [
+    # one arrival, two people on the job
+    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", None],
+    # several on one job: count, first two, "+N more"; duplicates listed once but counted
+    [[_r("25-0150", "Ductwork"), _r("25-0150", "Grilles"), _r("25-0150", "Grilles"), _r("25-0150", "VAV boxes")], _PPL, "2026-12-22", None],
+    # two jobs, sorted; whitespace and case in job numbers
+    [[_r(" 26-0147", "Pump", name=""), _r("25-0150 ", "Duct")], _PPL, "2026-12-22", None],
+    # whoever logged it is not told
+    [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", "p-ann"],
+    # nobody on the job -> no message at all
+    [[_r("99-9999", "Orphan")], _PPL, "2026-12-22", None],
+    # too old: an edited row from last month is not news; the edge is exactly 3 days
+    [[_r("25-0150", "Old", date="2026-11-02"), _r("25-0150", "Edge", date="2026-12-19"), _r("25-0150", "Just past", date="2026-12-18")], _PPL, "2026-12-22", None],
+    # undated / malformed dates never notify
+    [[_r("25-0150", "No date", date=""), _r("25-0150", "Bad", date="12/22/2026")], _PPL, "2026-12-22", None],
+    # long and non-BMP descriptions are cut the same way on both sides
+    [[_r("24-118", "Telehandler 😀 " + "x" * 60), _r("24-118", "Café Ø150 spiral " + "é" * 40)], _PPL, "2026-12-22", None],
+    # empty descriptions
+    [[_r("24-118", ""), _r("24-118", "  ")], _PPL, "2026-12-22", None],
+    [[_r("24-118", "")], _PPL, "2026-12-22", None],
+    # a job number with characters the URL has to escape (or must not)
+    [[_r("x(1)!*'", "Odd"), _r("x(1)!*'", "Odd two")], _PPL, "2026-12-22", None],
+    # more than the ceiling at once -> silence, not a flood
+    [[_r("25-0150", f"Row {i}") for i in range(151)], _PPL, "2026-12-22", None],
+    [[_r("25-0150", f"Row {i}") for i in range(150)], _PPL, "2026-12-22", None],
+    # a bad "today" never throws
+    [[_r("25-0150", "Ductwork")], _PPL, "", None],
+]
+
+
 JS_DRIVER = r"""
-import { normJob, fmtDateKey, makeId } from "%s";
-const [dates, jobs, ids] = JSON.parse(process.argv[1]);
+import { normJob, fmtDateKey, makeId, pushPlan } from "%s";
+const [dates, jobs, ids, pushes] = JSON.parse(process.argv[1]);
 console.log(JSON.stringify({
   fmtDateKey: dates.map(d => fmtDateKey(d === null ? "" : d)),
   normJob:    jobs.map(j => normJob(j)),
   makeId:     ids.map(p => makeId(p.map(x => x === null ? "" : x))),
+  pushPlan:   pushes.map(([rows, people, today, ex]) => pushPlan(rows, people, today, ex === null ? undefined : ex)),
 }));
 """
 
@@ -86,7 +129,7 @@ console.log(JSON.stringify({
 def js_results():
     """Run the real format.js under node."""
     driver = JS_DRIVER % FORMAT_JS.as_uri()
-    payload = json.dumps([DATE_CASES, JOB_CASES, MAKEID_CASES])
+    payload = json.dumps([DATE_CASES, JOB_CASES, MAKEID_CASES, PUSH_CASES])
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", driver, "--", payload],
         capture_output=True, text=True,
@@ -107,7 +150,7 @@ def py_helpers():
                  "If it moved, update the markers in this script.")
     ns = {"re": re, "datetime": datetime}
     exec(compile(src[start:end], str(IMPORTER), "exec"), ns)
-    for name in ("norm_job", "make_id", "fmt_date_key"):
+    for name in ("norm_job", "make_id", "fmt_date_key", "push_plan"):
         if name not in ns:
             sys.exit(f"contract_check: {name} not found in the extracted helper block.")
     return ns
@@ -145,6 +188,14 @@ def main():
             diffs.append(("makeId", parts, a, b))
         elif verbose:
             print(f"  ok  makeId({parts!r:.60}) = {a!r}")
+
+    for i, (rows, people, today, ex) in enumerate(PUSH_CASES):
+        a, b = js["pushPlan"][i], py["push_plan"](rows, people, today, ex)
+        checks += 1
+        if a != b:
+            diffs.append(("pushPlan", f"case {i}", json.dumps(a, ensure_ascii=False), json.dumps(b, ensure_ascii=False)))
+        elif verbose:
+            print(f"  ok  pushPlan case {i}: {json.dumps(a, ensure_ascii=False)[:90]}")
 
     if not diffs:
         print(f"contract OK — {checks} cases, format.js and email_import.py agree exactly")

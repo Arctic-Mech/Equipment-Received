@@ -898,6 +898,18 @@
   .people-sug .ps-name{font-weight:600;font-size:14px;color:var(--ink)}
   .people-sug .ps-email{font-size:11.5px;color:var(--steel)}
   /* share prompt banner */
+  /* Phone notifications card (renderPushCard). */
+  .push-card{margin:0 14px 8px;padding:13px 14px;background:#fff7f0;border:1px solid #ffd2b3;border-radius:11px}
+  .push-card .pc-head{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink);line-height:1.3}
+  .push-card .pc-ico{font-size:20px;flex:none}
+  .push-card .pc-txt{font-size:13px;color:var(--steel);margin:9px 0 4px;line-height:1.4}
+  .push-card .tut-how{margin:6px 0}
+  .push-card .pc-btns{display:flex;gap:8px;margin-top:11px}
+  .push-card .pc-on{flex:1;background:var(--hivis);color:#fff;font-family:'Barlow Condensed';font-weight:700;letter-spacing:.05em;text-transform:uppercase;font-size:15px;padding:12px;border-radius:10px;min-height:48px}
+  .push-card .pc-no{font-size:13px;color:var(--steel);padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);min-height:48px}
+  .push-line{display:flex;align-items:center;gap:10px;margin:0 14px 8px;padding:8px 12px;font-size:12.5px;color:var(--steel)}
+  .push-line .pl-txt{flex:1;min-width:0;line-height:1.35}
+  .push-line .pl-btn{font-size:12.5px;color:var(--ink);padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);flex:none;min-height:40px}
   .share-prompt{display:flex;align-items:center;gap:11px;margin:0 14px 8px;padding:12px 14px;background:var(--blue-soft);border:1px solid #cfcff7;border-radius:11px}
   .share-prompt .sp-ico{font-size:19px;flex:none}
   .share-prompt .sp-txt{flex:1;min-width:0;font-size:13px;color:#2f2f8f;line-height:1.35}

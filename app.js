@@ -12,7 +12,8 @@ import { toast, copyToClipboard } from "./toast.js";
 import { PTP_TEMPLATES, ptpBlank, ptpLoad, ptpSave, ptpWipe, ptpFormHTML, ptpCollect, ptpPdf, ptpFileName,
          ptpQuestions, ptpCircleItems, ptpAttList, ptpAttAdd, ptpAttDel, ptpAttClear, ptpMerge } from "./ptp.js";
 import { esc, normJob, isRealJob, makeId, fmtDateKey, MON, rowDate, longDate,
-         todayIso, monthKey, monthLabel, rateChips, money, lastSeenText } from "./format.js";
+         todayIso, monthKey, monthLabel, rateChips, money, lastSeenText, pushPlan } from "./format.js";
+import { pushSupport, registerWorker, isSubscribed, subscribe, unsubscribe, notifyPeople } from "./push.js";
 import { seedSampleCompany, removeSampleData } from "./lookahead-data.js";
 import { isSuper } from "./super-access.js";
 
@@ -382,14 +383,29 @@ function updateNotif(){
   if(!SEEN.init && ARRIVALS.length && userRecordLoaded){ SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); }
   const news=new Set(newItemIds());
   const badge=$("jobsNotif"); if(badge){ badge.textContent=news.size>99?"99+":news.size; badge.classList.toggle("show",news.size>0); }
+  setIconBadge(news.size);
   const banner=$("notifBanner");
   if(banner){ if(news.size>0){ banner.classList.add("show"); $("notifTxt").textContent=`${news.size} new ${news.size===1?"arrival":"arrivals"} on your jobs. Open a job to clear it.`; } else banner.classList.remove("show"); }
   return news;
 }
+/* The number on the Home Screen icon: the same count as the JOBS pill, so clearing in the app
+   clears the icon. The service worker sets it when a notification lands with the app shut; this
+   puts it right whenever the app is open -- on every change, on focus, and when it comes back to
+   the front (iPhone re-runs nothing else when a Home Screen app resumes). */
+let ICON_BADGE=-1;
+function setIconBadge(n){
+  if(!SEEN.init) return;   // before the baseline the count means nothing; leave the icon alone
+  if(n===ICON_BADGE) return; ICON_BADGE=n;
+  try{
+    if(n>0 && navigator.setAppBadge) navigator.setAppBadge(n).catch(()=>{});
+    else if(navigator.clearAppBadge) navigator.clearAppBadge().catch(()=>{});
+  }catch(_){ /* not supported here */ }
+}
+function refreshIconBadge(){ ICON_BADGE=-1; updateNotif(); }
 function clearNotif(){ if(!confirm("Clear all new-arrival alerts on My Jobs?\n\nThis clears them on your phone and your computer."))return; SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); updateNotif(); renderJobs(); toast("All cleared"); }
 
 /* ---------- Sync ---------- */
-const APP_VERSION="7.5";
+const APP_VERSION="7.6";
 // "cache" means the offline cache answered — real rows, but as of the last time there was
 // signal. Saying "Live" there would be a lie, and on a job site knowing your data is stale
 // is the whole point.
@@ -784,6 +800,91 @@ function renderIdentity(){
   if(USER){ card.classList.add("on"); $("idAv").textContent=((USER.first[0]||"")+(USER.last[0]||"")).toUpperCase(); $("idName").textContent=USER.first+" "+USER.last; const n=new Set(ARRIVALS.filter(r=>nameMatches(r.requestedBy,USER.first,USER.last)).map(r=>normJob(r.jobNumber)).filter(isRealJob)).size; $("idSub").textContent=n?`${n} job${n===1?"":"s"} auto-linked from "Requested by"`:`Your requested jobs link automatically`; }
   else card.classList.remove("on");
 }
+/* ---------- Phone notifications ----------
+   One card on My Jobs that only ever shows one plain next step:
+     iPhone in Safari   -> put it on the Home Screen first (Apple's rule; the steps are shown)
+     ready, not on      -> one button
+     on                 -> a quiet line with a way to turn it off
+     blocked            -> where to unblock it
+   "Not now" folds the big card into the same quiet line, so it can still be turned on later.
+   PUSH_ON is what this device last reported; null until the service worker answers. */
+let PUSH_ON=null, PUSH_BUSY=false;
+const PUSH_HIDE_KEY="er_push_hide";
+function pushHidden(){ try{ return localStorage.getItem(PUSH_HIDE_KEY)==="1"; }catch(_){ return false; } }
+async function refreshPush(){
+  const was=PUSH_ON;
+  PUSH_ON=await isSubscribed().catch(()=>false);
+  if(PUSH_ON!==was) renderPushCard();
+}
+const PUSH_HEAD=`<div class="pc-head"><span class="pc-ico">🔔</span><b>Get a notification when something comes in on your jobs</b></div>`;
+function renderPushCard(){
+  const wrap=$("pushCard"); if(!wrap)return;
+  if(!USER || VIEW_AS){ wrap.innerHTML=""; return; }
+  const st=pushSupport().state;
+  const line=(txt,btn,what)=>`<div class="push-line"><span class="pl-txt">🔔 ${txt}</span>${btn?`<button class="pl-btn" data-push="${what}">${btn}</button>`:""}</div>`;
+  let html="";
+  if(st==="unsupported") html="";
+  else if(PUSH_ON) html=line("Notifications are <b>on</b> for this device.","Turn off","off");
+  else if(st==="denied") html=line("Notifications are blocked. To get them, allow notifications for this site in your phone's Settings.");
+  else if(pushHidden()) html=line("Notifications are off.","Turn on",st==="ready"?"on":"show");
+  else if(st==="needs-install"){
+    // The same three steps the tutorial shows. TUT_SAVE_IOS is declared further down the file, so a
+    // render during start-up (before that line has run) falls back to one sentence.
+    let steps=`<p class="pc-txt">Tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>`;
+    try{ steps=TUT_SAVE_IOS.slice(TUT_SAVE_IOS.indexOf("<ol"),TUT_SAVE_IOS.indexOf("</ol>")+5); }catch(_){ /* not declared yet */ }
+    html=`<div class="push-card">${PUSH_HEAD}
+      <p class="pc-txt">On iPhone this only works from the Home Screen. Do this once:</p>${steps}
+      <p class="pc-txt">Then open it from the new icon and tap <b>Turn on</b>.</p>
+      <div class="pc-btns"><button class="pc-no" data-push="hide">Not now</button></div></div>`;
+  }
+  else if(PUSH_ON===false){
+    html=`<div class="push-card">${PUSH_HEAD}
+      <div class="pc-btns"><button class="pc-on" data-push="on">Turn on</button><button class="pc-no" data-push="hide">Not now</button></div></div>`;
+  }
+  wrap.innerHTML=html;
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-push]"); if(!b)return;
+  const what=b.dataset.push;
+  if(what==="hide"){ try{ localStorage.setItem(PUSH_HIDE_KEY,"1"); }catch(_){} renderPushCard(); return; }
+  if(what==="show"){ try{ localStorage.removeItem(PUSH_HIDE_KEY); }catch(_){} renderPushCard(); return; }
+  if(PUSH_BUSY||!USER||!fbReady)return;
+  if(what==="off" && !confirm("Turn off notifications on this device?"))return;
+  PUSH_BUSY=true; b.disabled=true;
+  try{
+    if(what==="on"){
+      // Straight from the tap: iPhone refuses a permission request made any other way.
+      const r=await subscribe(db,USER.id);
+      if(r.ok){ PUSH_ON=true; toast("Notifications on"); } else toast(r.reason||"Couldn't turn notifications on");
+    }else if(what==="off"){
+      await unsubscribe(db,USER.id); PUSH_ON=false;
+      try{ localStorage.setItem(PUSH_HIDE_KEY,"1"); }catch(_){}
+      toast("Notifications off");
+    }
+  }finally{ PUSH_BUSY=false; b.disabled=false; renderPushCard(); }
+});
+
+/* Tell the people on a job that something came in. `rows` are only the arrivals new in this save;
+   pushPlan (format.js, held to the importer's push_plan by contract_check.py) decides who and what
+   to say. Whoever logged it is left out. Never throws and never holds up the save. */
+function announceArrivals(rows){
+  try{
+    if(!fbReady||!rows.length)return;
+    const plan=pushPlan(rows,PEOPLE.map(p=>({id:p.id,savedJobs:p.savedJobs})),todayIso(),USER?USER.id:undefined);
+    plan.forEach(m=>{ void notifyPeople(db,m.to,{title:m.title,body:m.body,url:m.url,tag:m.tag}); });
+  }catch(e){ console.warn("notification not queued",e); }
+}
+
+/* A tapped notification lands as ?job=25-0150 (fresh open), or as a message from the service
+   worker when the app was already open. Either way: My Jobs, that job picked. */
+function openJobFromLink(job){
+  job=normJob(job||""); if(!job)return;
+  VIEW_AS=null; setView("jobs");
+  if(MY_JOBS.includes(job)) MJ_SEL=job;
+  renderJobs(); window.scrollTo({top:0});
+}
+function jobFromUrl(url){ try{ return new URL(url,location.href).searchParams.get("job")||""; }catch(_){ return ""; } }
+
 function renderSharePrompts(){
   const wrap=$("sharePrompts"); if(!wrap)return;
   const mine=USER?SHARES.filter(s=>s.toId===USER.id&&s.status==="pending"):[];
@@ -892,7 +993,7 @@ function renderJobs(){
   if(dragEl) return;
   // Before the empty-state returns below: the badge has to be there even when the list is not.
   if(typeof renderAutoImport==="function") renderAutoImport();
-  const news=updateNotif(); renderIdentity(); renderSharePrompts();
+  const news=updateNotif(); renderIdentity(); renderSharePrompts(); renderPushCard();
   const jobsMap=distinctJobs();
   const viewingOther=!!VIEW_AS;
   const vp=viewingOther?PEOPLE.find(p=>p.id===VIEW_AS.id):null;
@@ -2486,7 +2587,7 @@ async function saveArrival(){
   try{
     let id;
     if(editing&&editing.type==="arrival"){ id=editing.id; await setDoc(doc(db,"arrivals",id),{...rec,seq:editing.seq,updatedAt:serverTimestamp()},{merge:true}); }
-    else{ id=makeId([rec.dateReceived,rec.po,normJob(rec.jobNumber),rec.description.slice(0,80)])+"-"+Date.now().toString(36); await setDoc(doc(db,"arrivals",id),{...rec,seq:Date.now(),createdAt:serverTimestamp(),source:"manual"}); }
+    else{ id=makeId([rec.dateReceived,rec.po,normJob(rec.jobNumber),rec.description.slice(0,80)])+"-"+Date.now().toString(36); await setDoc(doc(db,"arrivals",id),{...rec,seq:Date.now(),createdAt:serverTimestamp(),source:"manual"}); announceArrivals([rec]); }
     if(LOG_PHOTO){
       const by=USER?(USER.first+" "+USER.last):"";
       await setDoc(doc(db,"arrivalPhotos",id),{photo:LOG_PHOTO,addedBy:by,addedAt:serverTimestamp()});
@@ -3987,6 +4088,10 @@ async function handleExcel(file){
     const rMap=new Map(); rnt.forEach(r=>rMap.set(makeId([r.rentalId,normJob(r.jobNumber),r.equipment.slice(0,60),r.dateRented]),r));
     const aAll=[...aMap.entries()],rAll=[...rMap.entries()],total=aAll.length+rAll.length;
     body.innerHTML=`<div class="imp-stage"><div class="ring"></div><h4>Importing ${total.toLocaleString()}…</h4><p id="impCount">${aAll.length} arrivals · ${rAll.length} rentals</p><div class="imp-bar"><i id="impBar"></i></div></div>`;
+    // Which rows are new is decided before writing. With nothing loaded (a first import, or the
+    // arrivals not in yet) every row would look new, so nobody is told.
+    const had=new Set(ARRIVALS.map(r=>r.id));
+    const fresh=had.size?aAll.filter(([id])=>!had.has(id)).map(([,r])=>r):[];
     let done=0; const CHUNK=400,base=Date.now()-total;
     for(let i=0;i<aAll.length;i+=CHUNK){ const b=writeBatch(db); aAll.slice(i,i+CHUNK).forEach(([id,r],k)=>b.set(doc(db,"arrivals",id),{...r,seq:base+i+k,source:"import"},{merge:true})); await b.commit(); done+=Math.min(CHUNK,aAll.length-i); upd(done,total); }
     for(let i=0;i<rAll.length;i+=CHUNK){ const b=writeBatch(db); rAll.slice(i,i+CHUNK).forEach(([id,r],k)=>b.set(doc(db,"rentals",id),{...r,seq:base+aAll.length+i+k,source:"import"},{merge:true})); await b.commit(); done+=Math.min(CHUNK,rAll.length-i); upd(done,total); }
@@ -3994,6 +4099,7 @@ async function handleExcel(file){
     const delA=await deleteByIds("arrivals",staleImportIds(ARRIVALS,new Set(aMap.keys())));
     const delR=await deleteByIds("rentals",staleImportIds(RENTALS,new Set(rMap.keys())));
     const removed=delA+delR;
+    announceArrivals(fresh);
     body.innerHTML=`<div class="imp-stage"><div style="font-size:46px;margin-bottom:10px">✅</div><h4>Import complete</h4><p><b>${aAll.length.toLocaleString()}</b> arrivals and <b>${rAll.length}</b> rentals synced.${removed?`<br>${removed.toLocaleString()} row${removed===1?"":"s"} no longer on the sheet removed.`:""}</p><button class="submit" style="margin-top:20px" id="impClose">Done</button></div>`;
     $("impClose").addEventListener("click",()=>closeModal("importModal")); toast(total.toLocaleString()+" imported"+(removed?`, ${removed} removed`:""));
   }catch(e){ fbNoteError(e,"import"); body.innerHTML=stageErr("Import failed: "+fbSaveMsg(e)); }
@@ -5140,6 +5246,27 @@ if(typeof wdSyncWindowInputs==="function") wdSyncWindowInputs();
 lockDateInputs();
 const initView=viewForHash(location.hash.replace("#","")); if(initView)setView(initView,true);
 syncAdminView(); startSync();
+// Notifications. The service worker is registered on every launch, opted in or not, so a fix to
+// sw.js reaches a Home Screen app that is never closed.
+registerWorker().then(()=>refreshPush()).catch(()=>{ PUSH_ON=false; renderPushCard(); });
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.addEventListener("message",e=>{
+    const m=e.data||{};
+    if(m.type==="open") openJobFromLink(jobFromUrl(m.url));
+    else if(m.type==="push") refreshIconBadge();
+  });
+}
+{ const j=jobFromUrl(location.href);
+  if(j){
+    history.replaceState(null,"",location.pathname+location.hash); openJobFromLink(j);
+    // My Jobs may not have loaded yet; pick the job once it has.
+    const want=normJob(j); let tries=0;
+    const t=setInterval(()=>{ tries++;
+      if(MY_JOBS.includes(want)){ if(!MJ_SEL){ MJ_SEL=want; renderJobs(); } clearInterval(t); }
+      else if(tries>40) clearInterval(t); },250);
+  } }
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ refreshIconBadge(); refreshPush(); } });
+window.addEventListener("focus",refreshIconBadge);
 if(!USER){ setTimeout(()=>{ if(!USER) openName(); },600); }
 // Returning user whose Webduct token survived the session → refresh equipment in the background.
 if(USER){ setTimeout(()=>{ if(typeof wdAutoSync==="function") wdAutoSync(); }, 2500); }

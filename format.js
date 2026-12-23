@@ -95,7 +95,59 @@ function lastSeenText(ms,now){
 }
 function money(v){ if(v===""||v==null)return"—"; const s=String(v).trim(); if(s==="-"||s==="")return"—"; return s.startsWith("$")?s:"$"+s; }
 
+/* ---------- Who to notify about new arrivals, and what to say ----------
+   MUST match push_plan() in email_import.py exactly: the website (a hand-logged arrival, or an
+   Excel upload) and the email importer both decide this, and contract_check.py runs both over
+   the same cases and fails on any difference.
+
+   rows    the arrivals that are NEW in this save/import: {jobNumber, jobName, description, dateReceived}
+   people  [{id, savedJobs}] — savedJobs is each person's My Jobs list, the same one the NEW
+           marks in the app are worked out from, so a push and a NEW mark always agree
+   today   "YYYY-MM-DD"
+   exclude a person id never to notify — whoever logged it already knows
+
+   Returns one message per job: [{job, to, title, body, url, tag}], sorted by job.
+
+   Guard rails, each a mistake that would otherwise reach everybody's lock screen:
+     - only rows received in the last PUSH_RECENT_DAYS. An old row whose description was
+       corrected on the sheet gets a new id and looks new; it is not news.
+     - more than PUSH_MAX_ROWS new rows at once means something other than deliveries
+       changed (a reformatted sheet, a wiped collection) — say nothing rather than flood. */
+const PUSH_RECENT_DAYS = 3;
+const PUSH_MAX_ROWS = 150;
+const PUSH_DESC_MAX = 40;
+function pushPlan(rows, people, today, exclude){
+  const t=Date.parse(String(today||"")+"T00:00:00Z");
+  if(!Number.isFinite(t)) return [];
+  const cutoff=new Date(t-PUSH_RECENT_DAYS*86400000).toISOString().slice(0,10);
+  const recent=(rows||[]).filter(r=>{ const d=String((r&&r.dateReceived)||""); return /^\d{4}-\d{2}-\d{2}$/.test(d) && d>=cutoff; });
+  if(recent.length>PUSH_MAX_ROWS) return [];
+  const groups=new Map();
+  for(const r of recent){
+    const job=normJob(r.jobNumber); if(!job) continue;
+    if(!groups.has(job)) groups.set(job,[]);
+    groups.get(job).push(r);
+  }
+  const cut=s=>{ const ch=Array.from(s); return ch.length>PUSH_DESC_MAX ? ch.slice(0,PUSH_DESC_MAX-1).join("").trimEnd()+"…" : s; };
+  const out=[];
+  for(const job of [...groups.keys()].sort()){
+    const list=groups.get(job);
+    const to=(people||[]).filter(p=>p && p.id && p.id!==exclude && Array.isArray(p.savedJobs)
+      && p.savedJobs.some(j=>normJob(j)===job)).map(p=>p.id).sort();
+    if(!to.length) continue;
+    const name=(list.map(r=>String(r.jobName||"").trim()).find(Boolean))||"";
+    const descs=[]; for(const r of list){ const d=String(r.description||"").trim(); if(d && !descs.includes(d)) descs.push(d); }
+    const shown=descs.slice(0,2).map(cut), n=list.length, more=n-shown.length;
+    const body = n===1
+      ? (shown[0] ? `New arrival: ${shown[0]}` : "New arrival on this job")
+      : `${n} new arrivals` + (shown.length ? `: ${shown.join(", ")}${more>0?`, +${more} more`:""}` : "");
+    out.push({ job, to, title:(job+" "+name).trim(), body, url:"?job="+encodeURIComponent(job), tag:"job-"+job });
+  }
+  return out;
+}
+
 export {
+  pushPlan, PUSH_RECENT_DAYS, PUSH_MAX_ROWS,
   esc,
   normJob, isRealJob, makeId, fmtDateKey, MON, rowDate, longDate,
   todayIso, monthKey, monthLabel, rateChips, money, lastSeenText,
