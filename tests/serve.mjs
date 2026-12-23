@@ -14,7 +14,8 @@ export const REPO_DIR = path.resolve(TESTS_DIR, "..");
 export const VENDOR_DIR = path.join(TESTS_DIR, "vendor");
 
 const MIME = { ".html":"text/html", ".js":"text/javascript", ".mjs":"text/javascript",
-               ".css":"text/css", ".json":"application/json", ".png":"image/png" };
+               ".css":"text/css", ".json":"application/json", ".png":"image/png",
+               ".webmanifest":"application/manifest+json" };
 
 /* Firebase is swapped for a stub via an import map injected into <head>. The app imports it by
    absolute CDN URL, which a plain file server never sees, so the mapping has to be in the page. */
@@ -24,7 +25,9 @@ const IMPORT_MAP = `<script type="importmap">{"imports":{
 
 export async function startServer(){
   const server = http.createServer((req, res) => {
-    const url = decodeURIComponent(req.url.split("?")[0]);
+    // GitHub Pages serves the site under /Equipment-Received/, and the manifest and icons are
+    // linked by that absolute path, so the test server answers on it too.
+    const url = decodeURIComponent(req.url.split("?")[0]).replace(/^\/Equipment-Received(?=\/|$)/, "") || "/";
     const rel = url === "/" ? "index.html" : url.replace(/^\/+/, "");
     const file = path.join(REPO_DIR, rel);
     // stay inside the repo; a suite asking for ../../etc/passwd is a bug in the suite
@@ -66,6 +69,12 @@ export async function routeCdn(ctx){
     if(file && fs.existsSync(file))
       return route.fulfill({ status:200, contentType:"text/javascript", body: fs.readFileSync(file) });
     return route.continue();
+  });
+  // The live notification worker. A test must never reach it: answer the ping here, and record it
+  // so a suite can check a ping was sent.
+  await ctx.route(/\.workers\.dev\//, route => {
+    route.fulfill({ status:200, contentType:"application/json", body:'{"claimed":0}',
+      headers:{ "access-control-allow-origin":"*" } });
   });
 }
 

@@ -130,6 +130,68 @@ def fmt_date_key(d):
     return ""
 
 
+PUSH_RECENT_DAYS = 3
+PUSH_MAX_ROWS = 150
+PUSH_DESC_MAX = 40
+
+
+def push_plan(rows, people, today, exclude=None):
+    """Mirror of pushPlan() in format.js: who to notify about new arrivals, and what to say.
+
+    One message per job, sorted by job: {job, to, title, body, url, tag}. Only rows received in
+    the last PUSH_RECENT_DAYS count (an old row edited on the sheet gets a new id but is not news),
+    and more than PUSH_MAX_ROWS new rows at once means the sheet changed shape, not that a truck
+    came — say nothing rather than flood every phone. contract_check.py holds this to the JS.
+    """
+    from urllib.parse import quote
+    try:
+        t = datetime.date.fromisoformat(str(today or ""))
+    except ValueError:
+        return []
+    cutoff = (t - datetime.timedelta(days=PUSH_RECENT_DAYS)).isoformat()
+    recent = [r for r in (rows or [])
+              if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str((r or {}).get("dateReceived") or ""))
+              and str(r.get("dateReceived")) >= cutoff]
+    if len(recent) > PUSH_MAX_ROWS:
+        return []
+    groups = {}
+    for r in recent:
+        job = norm_job(r.get("jobNumber"))
+        if job:
+            groups.setdefault(job, []).append(r)
+
+    def cut(s):
+        return s[:PUSH_DESC_MAX - 1].rstrip() + "…" if len(s) > PUSH_DESC_MAX else s
+
+    out = []
+    for job in sorted(groups):
+        items = groups[job]
+        to = sorted(p["id"] for p in (people or [])
+                    if p and p.get("id") and p.get("id") != exclude
+                    and isinstance(p.get("savedJobs"), list)
+                    and any(norm_job(j) == job for j in p["savedJobs"]))
+        if not to:
+            continue
+        name = next((str(r.get("jobName") or "").strip() for r in items
+                     if str(r.get("jobName") or "").strip()), "")
+        descs = []
+        for r in items:
+            d = str(r.get("description") or "").strip()
+            if d and d not in descs:
+                descs.append(d)
+        shown = [cut(d) for d in descs[:2]]
+        n = len(items)
+        more = n - len(shown)
+        if n == 1:
+            body = f"New arrival: {shown[0]}" if shown else "New arrival on this job"
+        else:
+            body = f"{n} new arrivals" + (f": {', '.join(shown)}" + (f", +{more} more" if more > 0 else "")
+                                          if shown else "")
+        out.append({"job": job, "to": to, "title": f"{job} {name}".strip(), "body": body,
+                    "url": "?job=" + quote(job, safe="!*'()"), "tag": "job-" + job})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 2. Parse the workbook exactly like parseArrivalSheet()
 # ---------------------------------------------------------------------------
@@ -797,7 +859,7 @@ def _stale_import_ids(existing, keep_ids):
     return [i for (i, src) in existing if i not in keep and src in IMPORT_SOURCES]
 
 
-def _delete_missing(db, coll, keep_ids):
+def _delete_missing(db, coll, keep_ids, existing=None):
     """Replace semantics: an import row that fell out of the newer file is deleted.
 
     Only rows this importer wrote (source in IMPORT_SOURCES) are eligible — hand-logged rows and
@@ -809,7 +871,11 @@ def _delete_missing(db, coll, keep_ids):
     keep = set(keep_ids)
     if not keep:
         return 0
-    existing = [(s.id, (s.to_dict() or {}).get("source")) for s in db.collection(coll).stream()]
+    # `existing` may be handed in from a read made just before the write (see import_master_excel);
+    # rows the import just wrote are all in keep, so a pre-write read finds the same stale set (bar a
+    # second import landing in the same few seconds, whose rows the next run tidies up).
+    if existing is None:
+        existing = [(s.id, (s.to_dict() or {}).get("source")) for s in db.collection(coll).stream()]
     stale = _stale_import_ids(existing, keep)
     batch = db.batch()
     n = 0
@@ -823,6 +889,61 @@ def _delete_missing(db, coll, keep_ids):
     if n:
         batch.commit()
     return len(stale)
+
+
+# Where the notification worker listens (worker/). If the ping is lost, the worker's once-a-minute
+# check sends the messages anyway. Same address as SENDER_URL in push.js.
+PUSH_SENDER_URL = "https://equipment-received-push.arctic-equipment.workers.dev"
+# The business's own day, for "received in the last few days". The runner's clock is UTC.
+PUSH_TZ = "America/Los_Angeles"
+
+
+def queue_arrival_pushes(db, a_docs, existing):
+    """Tell people about arrivals on their jobs that are new in this import.
+
+    New = an id this import wrote that was not in the collection before it. If nothing was there
+    before (first ever import, or the pre-read failed) every row would look new, so nothing is sent.
+    Who to tell and what to say is push_plan(), the same rule the website uses. The messages go on
+    config/push-outbox — the queue the worker drains — and the worker is pinged to send them now.
+    """
+    if not existing:
+        print("  Notifications: skipped (no record of what was there before this import).")
+        return 0
+    before = {doc_id for (doc_id, _src) in existing}
+    fresh = [r for doc_id, r in a_docs.items() if doc_id not in before]
+    if not fresh:
+        print("  Notifications: no new arrivals.")
+        return 0
+    people = [{"id": s.id, "savedJobs": (s.to_dict() or {}).get("savedJobs")}
+              for s in db.collection("people").stream()]
+    try:
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo(PUSH_TZ)).date().isoformat()
+    except Exception:
+        today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    plan = push_plan(fresh, people, today)
+    if not plan:
+        print(f"  Notifications: {len(fresh)} new arrival(s), but nobody to tell "
+              f"(not on anyone's My Jobs, older than {PUSH_RECENT_DAYS} days, or over {PUSH_MAX_ROWS} at once).")
+        return 0
+    created = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    pending = {}
+    for m in plan:
+        item_id = "imp-" + make_id([created, m["job"]])[1:]
+        pending[item_id] = {"to": m["to"], "kind": "arrival", "title": m["title"], "body": m["body"],
+                            "url": m["url"], "tag": m["tag"], "createdAt": created}
+    db.collection("config").document("push-outbox").set({"pending": pending}, merge=True)
+    print(f"  Notifications: queued {len(pending)} job message(s) for "
+          f"{len({p for m in plan for p in m['to']})} people.")
+    if PUSH_SENDER_URL:
+        import urllib.request
+        try:
+            urllib.request.urlopen(urllib.request.Request(PUSH_SENDER_URL + "/flush", data=b"", method="POST"),
+                                   timeout=15).read()
+        except Exception as e:
+            # The worker's once-a-minute check sends them anyway.
+            print(f"  Notifications: ping didn't land ({e}); the worker's minute check will send them.")
+    return len(pending)
 
 
 def import_master_excel(db, atts, dry_run, force, soft_missing):
@@ -904,10 +1025,20 @@ def import_master_excel(db, atts, dry_run, force, soft_missing):
             print(f"    rental  {k} -> {v['dateRented']} | {v['jobNumber']} | {v['equipment'][:38]}")
         return True
 
+    # Which arrivals are new is only knowable BEFORE writing, so the collection is read once here
+    # and that same read serves the stale-row clean-up below. If it fails, the import carries on
+    # exactly as it always has (the clean-up reads for itself) and simply sends no notifications.
+    try:
+        existing_arrivals = [(s.id, (s.to_dict() or {}).get("source"))
+                             for s in db.collection("arrivals").stream()]
+    except Exception as e:
+        print(f"  WARNING: couldn't read existing arrivals before writing ({e}); no notifications this run.")
+        existing_arrivals = None
+
     na = _write_docs(db, "arrivals", a_docs)
     nr = _write_docs(db, "rentals", r_docs, base_offset=len(a_docs))
     # Replace, don't just add: rows that dropped off the sheet are removed (hand-logged rows kept).
-    da = _delete_missing(db, "arrivals", a_docs.keys())
+    da = _delete_missing(db, "arrivals", a_docs.keys(), existing=existing_arrivals)
     dr = _delete_missing(db, "rentals", r_docs.keys())
     print(f"  Wrote {na} arrivals | {nr} rentals"
           + (f" | removed {da} stale arrival(s), {dr} stale rental(s)" if (da or dr) else ""))
@@ -919,6 +1050,11 @@ def import_master_excel(db, atts, dry_run, force, soft_missing):
         }, merge=True)
     except Exception as e:
         print(f"  WARNING: couldn't record lastImport: {e}")
+    # Last, and fenced off: the sheet is already in. Nothing about notifications may fail an import.
+    try:
+        queue_arrival_pushes(db, a_docs, existing_arrivals)
+    except Exception as e:
+        print(f"  WARNING: notifications not sent ({e}). The import itself is complete.")
     return True
 
 
