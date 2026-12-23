@@ -114,8 +114,18 @@ const ROLLY ={first:"Rolly",last:"Banks",email:"rolly@arctic.biz",id:"p-rolly"};
     await p.waitForTimeout(700);
     return {p,errs};
   }
+  // The crew tabs can be switched off as a whole (SHOW_CREW_TABS in app.js). Off: nobody gets the
+  // Manpower or Look-Ahead tab, Jaren included, and the pages still open by their own address.
+  const crewTabsOn=/const SHOW_CREW_TABS\s*=\s*true/.test(fs.readFileSync(path.join(root,"app.js"),"utf8"));
+  if(!crewTabsOn){
+    const {p,errs}=await openApp(JAREN);
+    chk(await p.locator("#superTab").count()===0,"crew tabs are switched off, but Jaren still has a Manpower tab");
+    chk(!(await p.locator("#laTab").isVisible()),"crew tabs are switched off, but the Look-Ahead tab shows");
+    chk(errs.length===0,"page errors: "+errs.join(" | "));
+    await p.close();
+  }
   // Jaren: the tab is there, sits after Safety, and points at the console
-  {
+  if(crewTabsOn){
     const {p,errs}=await openApp(JAREN);
     chk(await p.locator("#superTab").count()===1,"Jaren has no Manpower tab in the main app");
     chk(await p.locator("#superTab").getAttribute("href")==="super.html","the Manpower tab doesn't point at the console");
