@@ -385,7 +385,7 @@ function updateNotif(){
   const badge=$("jobsNotif"); if(badge){ badge.textContent=news.size>99?"99+":news.size; badge.classList.toggle("show",news.size>0); }
   setIconBadge(news.size);
   const banner=$("notifBanner");
-  if(banner){ if(news.size>0){ banner.classList.add("show"); $("notifTxt").textContent=`${news.size} new ${news.size===1?"arrival":"arrivals"} on your jobs. Open a job to clear it.`; } else banner.classList.remove("show"); }
+  if(banner){ if(news.size>0){ banner.classList.add("show"); $("notifTxt").textContent=`${news.size} new ${news.size===1?"arrival":"arrivals"} on your jobs.`; } else banner.classList.remove("show"); }
   return news;
 }
 /* The number on the Home Screen icon: the same count as the JOBS pill, so clearing in the app
@@ -405,7 +405,7 @@ function refreshIconBadge(){ ICON_BADGE=-1; updateNotif(); }
 function clearNotif(){ if(!confirm("Clear all new-arrival alerts on My Jobs?\n\nThis clears them on your phone and your computer."))return; SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); updateNotif(); renderJobs(); toast("All cleared"); }
 
 /* ---------- Sync ---------- */
-const APP_VERSION="7.8";
+const APP_VERSION="7.9";
 // "cache" means the offline cache answered — real rows, but as of the last time there was
 // signal. Saying "Live" there would be a lie, and on a job site knowing your data is stale
 // is the whole point.

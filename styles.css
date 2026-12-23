@@ -333,7 +333,10 @@
   /* ---- the tab's own chrome: everything that isn't "which job" or "what arrived" ---- */
     #view-jobs .mj-head{display:none}            /* the tab bar already says MY JOBS */
     #view-jobs #identityCard{display:none}       /* the name is already in the header chip */
-    #view-jobs .notif-banner.show{display:none}  /* count -> JOBS pill, clear-all -> the ALL row */
+    /* Shown on phones too: Clear all has to be in plain sight, not one tap away in the picker. */
+    #view-jobs .notif-banner{margin:0 12px 6px;padding:8px 8px 8px 12px;gap:9px}
+    #view-jobs .notif-banner .nb-txt{font-size:13px}
+    #view-jobs .notif-banner .nb-clear{min-height:40px;padding:8px 14px;flex:none}
     #view-jobs .mj-mainhead{display:none}        /* duplicated the ALL row's own count */
     #view-jobs .viewas-banner{padding:9px 12px;margin-bottom:6px}
     #mjJobList{display:none}                     /* the 1633px chip strip; #jobPickList replaces it */
