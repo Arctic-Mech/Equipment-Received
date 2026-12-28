@@ -111,8 +111,14 @@ PUSH_CASES = [
     [_MORNING, _PPL, "2026-12-22", None, False],
     # everything on Fay's own job: she gets the job message, not a "0 others" summary
     [[_r("25-0150", "Ductwork")], _PPL, "2026-12-22", None, True],
-    # too old: an edited row from last month is not news; the edge is exactly 3 days
-    [[_r("25-0150", "Old", date="2026-11-02"), _r("25-0150", "Edge", date="2026-12-19"), _r("25-0150", "Just past", date="2026-12-18")], _PPL, "2026-12-22", None, True],
+    # too old: an edited row from last month is not news. The window is 5 WORK days: from Tue
+    # Dec 22 that reaches back to Tue Dec 15 (the weekend doesn't count); Mon Dec 14 is out.
+    [[_r("25-0150", "Old", date="2026-11-02"), _r("25-0150", "Edge", date="2026-12-15"), _r("25-0150", "Just past", date="2026-12-14")], _PPL, "2026-12-22", None, True],
+    # the real miss: things received Dec 23/24 reached the sheet Mon Dec 28, after Christmas and a
+    # weekend. Counted in calendar days they looked old and nobody was told. They are news.
+    [[_r("26-0147", "Strut Pipe Clamps", date="2026-12-24", name="The Dalles"), _r("24-0352", "Grooved Pipe", date="2026-12-23", name="")], _PPL, "2026-12-28", None, True],
+    # a Sunday "today" counts back the same way (Fri, Thu, Wed, Tue, Mon)
+    [[_r("25-0150", "In", date="2026-12-21"), _r("25-0150", "Out", date="2026-12-20")], _PPL, "2026-12-27", None, False],
     # undated / malformed dates never notify
     [[_r("25-0150", "No date", date=""), _r("25-0150", "Bad", date="12/22/2026")], _PPL, "2026-12-22", None, True],
     # long and non-BMP descriptions are cut the same way on both sides

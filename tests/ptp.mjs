@@ -159,7 +159,7 @@ async function readerPage(){
 const reader2=async b64=>(await readerPage()).evaluate(async data=>{
   const raw=atob(data), arr=new Uint8Array(raw.length);
   for(let i=0;i<raw.length;i++) arr[i]=raw.charCodeAt(i);
-  const doc=await window.pdfjsLib.getDocument({data:arr}).promise;
+  await window.__loadLib("pdfjs"); const doc=await window.pdfjsLib.getDocument({data:arr}).promise;
   const pages=[]; for(let i=1;i<=doc.numPages;i++){ const c=await (await doc.getPage(i)).getTextContent();
     pages.push(c.items.map(t=>t.str).join(" ")); }
   return {n:doc.numPages,text:pages.join("\n"),pages};
@@ -170,7 +170,7 @@ const b64=fs.readFileSync(out).toString("base64");
 const read=await (await readerPage()).evaluate(async data=>{
   const raw=atob(data), arr=new Uint8Array(raw.length);
   for(let i=0;i<raw.length;i++) arr[i]=raw.charCodeAt(i);
-  const doc=await window.pdfjsLib.getDocument({data:arr}).promise;
+  await window.__loadLib("pdfjs"); const doc=await window.pdfjsLib.getDocument({data:arr}).promise;
   const pages=[];
   for(let i=1;i<=doc.numPages;i++){
     const c=await (await doc.getPage(i)).getTextContent();
@@ -270,7 +270,7 @@ console.log("added items reach the PDF: ok");
 
 /* ---- attachments are merged into one file ---- */
 const planPages=read3.n;
-const mini=await page.evaluate(async()=>{
+const mini=await page.evaluate(async()=>{ await Promise.all(["pdfjs","jspdf","pdflib"].map(x=>window.__loadLib(x)));
   // a tiny two-page PDF made with the jsPDF already on the page, used as a stand-in for a drawing
   const {jsPDF}=window.jspdf; const d=new jsPDF({unit:"pt",format:"letter"});
   d.text("ATTACHED DRAWING ONE",60,80); d.addPage(); d.text("ATTACHED DRAWING TWO",60,80);
@@ -278,7 +278,7 @@ const mini=await page.evaluate(async()=>{
 });
 // If pdf-lib never arrives the export silently falls back to plan-only, which once let this
 // whole block pass while merging nothing.
-chk(await page.evaluate(()=>!!window.PDFLib), "pdf-lib did not load, so the merge was never exercised");
+chk(await page.evaluate(async()=>{ await window.__loadLib("pdflib"); return !!window.PDFLib; }), "pdf-lib did not load, so the merge was never exercised");
 await page.setInputFiles("#ptpAttFile",{name:"drawing.pdf",mimeType:"application/pdf",buffer:Buffer.from(mini)});
 await page.waitForTimeout(800);
 chk(await page.locator("#ptpAtts .ptp-att").count()===1, "the attached file is not listed");

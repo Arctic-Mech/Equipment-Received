@@ -130,7 +130,7 @@ def fmt_date_key(d):
     return ""
 
 
-PUSH_RECENT_DAYS = 3
+PUSH_RECENT_WEEKDAYS = 5
 PUSH_MAX_ROWS = 150
 PUSH_DESC_MAX = 40
 PUSH_JOBS_SHOWN = 3
@@ -143,7 +143,7 @@ def push_plan(rows, people, today, exclude=None, include_all=False):
     words share one message: [{to, title, body, url, tag}]. People whose pushScope is "all" get a
     summary of everything ("12 new arrivals" / "3 on your jobs, 9 others") — only when
     include_all, which only the email import passes. Everyone else hears about their own jobs.
-    Only rows received in the last PUSH_RECENT_DAYS count, and more than PUSH_MAX_ROWS new rows at
+    Only rows received in the last PUSH_RECENT_WEEKDAYS work days count, and more than PUSH_MAX_ROWS new rows at
     once sends nothing. contract_check.py holds this to the JS.
     """
     from urllib.parse import quote
@@ -151,7 +151,12 @@ def push_plan(rows, people, today, exclude=None, include_all=False):
         t = datetime.date.fromisoformat(str(today or ""))
     except ValueError:
         return []
-    cutoff = (t - datetime.timedelta(days=PUSH_RECENT_DAYS)).isoformat()
+    c, left = t, PUSH_RECENT_WEEKDAYS          # count back work days (Mon-Fri), as pushPlan does
+    while left > 0:
+        c -= datetime.timedelta(days=1)
+        if c.weekday() < 5:
+            left -= 1
+    cutoff = c.isoformat()
     recent = [r for r in (rows or [])
               if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str((r or {}).get("dateReceived") or ""))
               and str(r.get("dateReceived")) >= cutoff]
@@ -958,7 +963,7 @@ def queue_arrival_pushes(db, a_docs, existing):
     plan = push_plan(fresh, people, today, None, True)
     if not plan:
         print(f"  Notifications: {len(fresh)} new arrival(s), but nobody to tell "
-              f"(not on anyone's My Jobs, older than {PUSH_RECENT_DAYS} days, or over {PUSH_MAX_ROWS} at once).")
+              f"(not on anyone's My Jobs, older than {PUSH_RECENT_WEEKDAYS} work days, or over {PUSH_MAX_ROWS} at once).")
         return 0
     created = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     pending = {}
@@ -972,8 +977,10 @@ def queue_arrival_pushes(db, a_docs, existing):
     if PUSH_SENDER_URL:
         import urllib.request
         try:
-            urllib.request.urlopen(urllib.request.Request(PUSH_SENDER_URL + "/flush", data=b"", method="POST"),
-                                   timeout=15).read()
+            # A named client: Cloudflare turns away Python's default "Python-urllib" (error 1010).
+            req = urllib.request.Request(PUSH_SENDER_URL + "/flush", data=b"", method="POST",
+                                         headers={"User-Agent": "equipment-received-importer/1.0"})
+            urllib.request.urlopen(req, timeout=15).read()
         except Exception as e:
             # The worker's once-a-minute check sends them anyway.
             print(f"  Notifications: ping didn't land ({e}); the worker's minute check will send them.")

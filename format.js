@@ -119,18 +119,22 @@ function money(v){ if(v===""||v==null)return"—"; const s=String(v).trim(); if(
      everything            "12 new arrivals" / "3 on your jobs, 9 others"
 
    Guard rails, each a mistake that would otherwise reach everybody's lock screen:
-     - only rows received in the last PUSH_RECENT_DAYS. An old row whose description was
-       corrected on the sheet gets a new id and looks new; it is not news.
+     - only rows received in the last PUSH_RECENT_WEEKDAYS work days (Mon-Fri). An old row
+       whose description was corrected on the sheet gets a new id and looks new; it is not news.
+       Counted in work days, not calendar days: things received the day before Christmas
+       reach the sheet the Monday after, and that IS news.
      - more than PUSH_MAX_ROWS new rows at once means something other than deliveries
        changed (a reformatted sheet, a wiped collection) — say nothing rather than flood. */
-const PUSH_RECENT_DAYS = 3;
+const PUSH_RECENT_WEEKDAYS = 5;
 const PUSH_MAX_ROWS = 150;
 const PUSH_DESC_MAX = 40;
 const PUSH_JOBS_SHOWN = 3;
 function pushPlan(rows, people, today, exclude, includeAll){
   const t=Date.parse(String(today||"")+"T00:00:00Z");
   if(!Number.isFinite(t)) return [];
-  const cutoff=new Date(t-PUSH_RECENT_DAYS*86400000).toISOString().slice(0,10);
+  let c=t, left=PUSH_RECENT_WEEKDAYS;
+  while(left>0){ c-=86400000; const wd=new Date(c).getUTCDay(); if(wd!==0 && wd!==6) left--; }
+  const cutoff=new Date(c).toISOString().slice(0,10);
   const recent=(rows||[]).filter(r=>{ const d=String((r&&r.dateReceived)||""); return /^\d{4}-\d{2}-\d{2}$/.test(d) && d>=cutoff; });
   if(recent.length>PUSH_MAX_ROWS) return [];
   const groups=new Map();
@@ -181,7 +185,7 @@ function pushPlan(rows, people, today, exclude, includeAll){
 }
 
 export {
-  pushPlan, PUSH_RECENT_DAYS, PUSH_MAX_ROWS,
+  pushPlan, PUSH_RECENT_WEEKDAYS, PUSH_MAX_ROWS,
   esc,
   normJob, isRealJob, makeId, fmtDateKey, MON, rowDate, longDate,
   todayIso, monthKey, monthLabel, rateChips, money, lastSeenText,

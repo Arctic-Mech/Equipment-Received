@@ -67,6 +67,10 @@ const writes=(page,coll,id)=>page.evaluate(([c,i])=>(window.__WRITES||[]).filter
   const { ctx, page } = await open({permission:null});
   const reg=await page.evaluate(async()=>{ const r=await navigator.serviceWorker.getRegistration(); return r?new URL(r.active?.scriptURL||r.installing?.scriptURL||r.waiting?.scriptURL||"").pathname:""; });
   chk(reg.endsWith("/sw.js"), `service worker not registered: ${reg}`);
+  // Start-up speed: the Excel and PDF libraries (about 1.3 MB of code, each one freezing the page
+  // for a moment when it arrives) load the first time they're used, never with the page.
+  const heavy=await page.evaluate(()=>performance.getEntriesByType("resource").map(e=>e.name).filter(n=>/xlsx|pdf\.min|jspdf|pdf-lib/.test(n)));
+  chk(heavy.length===0, `big libraries loaded at start-up: ${heavy.join(", ")}`);
   const man=await page.evaluate(()=>document.querySelector('link[rel="manifest"]')?.getAttribute("href"));
   chk(man==="/Equipment-Received/manifest.webmanifest", `manifest link should be absolute: ${man}`);
   const mres=await page.evaluate(async()=>{ const r=await fetch("/Equipment-Received/manifest.webmanifest"); return [r.status,(await r.json()).icons.length]; });
