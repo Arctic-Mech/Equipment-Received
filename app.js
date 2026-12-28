@@ -428,7 +428,7 @@ function refreshIconBadge(){ ICON_BADGE=-1; updateNotif(); }
 function clearNotif(){ if(!confirm("Clear all new-arrival alerts on My Jobs?\n\nThis clears them on your phone and your computer."))return; SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); updateNotif(); renderJobs(); toast("All cleared"); }
 
 /* ---------- Sync ---------- */
-const APP_VERSION="8.0";
+const APP_VERSION="8.1";
 // "cache" means the offline cache answered — real rows, but as of the last time there was
 // signal. Saying "Live" there would be a lie, and on a job site knowing your data is stale
 // is the whole point.
@@ -2463,7 +2463,12 @@ function wdOrderCard(o, compact){
     </div>`}
   </div>`;
 }
+/* Only built while the Deliveries tab is on screen; setView("deliveries") builds it on the way in.
+   Built hidden, it was the single biggest cost of opening the app: every Webduct equipment line was
+   scored against every arrival (167 x 1,258 at the time) and its photos downloaded, at start-up and
+   again on every data update -- seconds of a frozen page on a laptop, for a tab nobody had open. */
 function renderDeliveries(){
+  const v=$("view-deliveries"); if(v && !v.classList.contains("active")) return;
   if(typeof renderWdEquip==="function") renderWdEquip();
   renderCalendar();
   if(typeof wdSyncWindowInputs==="function") wdSyncWindowInputs();
@@ -5157,9 +5162,17 @@ function wdLinkOptions(e){
 }
 // Searchable pick list, restricted to the SAME job, suggested (best text match) first.
 let WD_PICK_OPEN={};   // { equipDocId: arrivalId } — which arrival is expanded in a picker
+/* Arrivals grouped by job, rebuilt only when the arrivals list itself is replaced, so each pick list
+   looks at its own job's handful instead of re-checking every arrival. */
+let WD_BYJOB_SRC=null, WD_BYJOB=new Map();
+function wdArrivalsForJob(job){
+  if(WD_BYJOB_SRC!==ARRIVALS){ WD_BYJOB_SRC=ARRIVALS; WD_BYJOB=new Map();
+    for(const a of ARRIVALS){ const j=normJob(a.jobNumber); if(!WD_BYJOB.has(j)) WD_BYJOB.set(j,[]); WD_BYJOB.get(j).push(a); } }
+  return (WD_BYJOB.get(normJob(job))||[]).slice();
+}
 function wdArrivalPickList(e, query){
   const q=(query||"").trim().toLowerCase();
-  let cands=ARRIVALS.filter(a=>normJob(a.jobNumber)===normJob(e.job));
+  let cands=wdArrivalsForJob(e.job);
   if(!cands.length) return `<div class="we-pick-empty">No arrivals logged on job ${wdEsc(e.job||"?")} yet.</div>`;
   if(q) cands=cands.filter(a=>[a.description,a.supplier,a.storageLocation].some(v=>(v||"").toLowerCase().includes(q)));
   if(!cands.length) return `<div class="we-pick-empty">No matches — clear the search to see all arrivals on this job.</div>`;
