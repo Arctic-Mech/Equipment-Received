@@ -17,8 +17,31 @@ import { pushSupport, registerWorker, isSubscribed, subscribe, unsubscribe, noti
 import { seedSampleCompany, removeSampleData } from "./lookahead-data.js";
 import { isSuper } from "./super-access.js";
 
-/* pdf.js now loads async, so it usually is NOT here yet when this module runs. Set the worker
-   path at the moment of use instead, and let callers ask whether the library actually arrived. */
+/* The four big add-on libraries -- Excel, and three PDF tools, about 1.3 MB of code -- are NOT
+   loaded with the page. Each one froze the page for a moment when it arrived, every start, on
+   every device, though only an import, an export or a PDF ever uses them. They are fetched the
+   first time something needs one, and kept for the rest of the visit. */
+const LIB_URLS={
+  xlsx:  ["https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js", ()=>window.XLSX],
+  pdfjs: ["https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js", ()=>window.pdfjsLib],
+  jspdf: ["https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", ()=>window.jspdf&&window.jspdf.jsPDF],
+  pdflib:["https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js", ()=>window.PDFLib],
+};
+const LIB_LOADING={};
+function loadLib(name){
+  const [url,present]=LIB_URLS[name];
+  if(present()) return Promise.resolve();
+  if(LIB_LOADING[name]) return LIB_LOADING[name];
+  LIB_LOADING[name]=new Promise((resolve,reject)=>{
+    const sc=document.createElement("script"); sc.src=url; sc.async=true;
+    sc.onload=()=>present()?resolve():reject(new Error("loaded but empty"));
+    sc.onerror=()=>reject(new Error("couldn't download"));
+    document.head.appendChild(sc);
+  }).catch(e=>{ delete LIB_LOADING[name]; throw e; });   // a failed try can be retried
+  return LIB_LOADING[name];
+}
+window.__loadLib=loadLib;   // the test suites use the same libraries to check what the app made
+/* Set pdf.js's worker path at the moment of use, and let callers ask whether it actually arrived. */
 function pdfReady(){
   if(!window.pdfjsLib) return false;
   if(!pdfjsLib.GlobalWorkerOptions.workerSrc)
@@ -405,7 +428,7 @@ function refreshIconBadge(){ ICON_BADGE=-1; updateNotif(); }
 function clearNotif(){ if(!confirm("Clear all new-arrival alerts on My Jobs?\n\nThis clears them on your phone and your computer."))return; SEEN.ids=new Set(myJobItemIds()); SEEN.init=true; saveSeen(); updateNotif(); renderJobs(); toast("All cleared"); }
 
 /* ---------- Sync ---------- */
-const APP_VERSION="7.9";
+const APP_VERSION="8.0";
 // "cache" means the offline cache answered — real rows, but as of the last time there was
 // signal. Saying "Live" there would be a lie, and on a job site knowing your data is stale
 // is the whole point.
@@ -3645,9 +3668,10 @@ $("ptpClear").addEventListener("click",()=>{
   toast(t.label+" cleared");
 });
 
-$("ptpPdf").addEventListener("click",()=>{
+$("ptpPdf").addEventListener("click",async()=>{
   if(!PTP_DATA) return;
   const t=ptpTpl();
+  await loadLib("jspdf").catch(()=>{});
   const lib=window.jspdf&&window.jspdf.jsPDF;
   if(!lib){ toast("PDF writer didn't load. Check your connection and retry."); return; }
   clearTimeout(ptpSaveTimer); ptpSaveTimer=null;
@@ -3662,6 +3686,7 @@ $("ptpPdf").addEventListener("click",()=>{
       if(!atts.length){ doc.save(ptpFileName(t,PTP_DATA)); toast("PDF saved"); return; }
       // Attachments are merged, not appended by hand: pdf-lib copies the pages so a drawing
       // stays vector and searchable instead of becoming a screenshot of itself.
+      await loadLib("pdflib").catch(()=>{});
       const PDFLib=window.PDFLib;
       if(!PDFLib){ doc.save(ptpFileName(t,PTP_DATA));
         toast("Saved the plan, but the merge tool didn't load — attachments left out"); return; }
@@ -4007,6 +4032,8 @@ async function handleSfFile(kind,file){
   const cfg=SF_UPLOADS[kind];
   body.innerHTML=`<div class="imp-stage"><div class="imp-spin"></div><h4>Reading ${esc(file.name)}…</h4><div class="imp-bar"><i id="impBar"></i></div><div class="hint" id="impCount"></div></div>`;
   try{
+    await loadLib(kind==="points"?"pdfjs":"xlsx").catch(()=>{});   // the check below says if it failed
+    if(kind!=="points" && !window.XLSX) throw new Error("Excel reader didn't load. Check your connection and retry.");
     const buf=await file.arrayBuffer();
     const mkId=(k,r)=> k==="points" ? makeId(["sfp",r.name])
       : k==="training" ? makeId(["sft",r.name,r.course,r.date])
@@ -4121,6 +4148,7 @@ async function handleExcel(file){
   const body=$("importBody"); body.innerHTML=`<div class="imp-stage"><div class="ring"></div><h4>Reading file…</h4><p>${esc(file.name)}</p></div>`;
   if(!fbReady){ body.innerHTML=stageErr("No Firebase connection."); return; }
   try{
+    await loadLib("xlsx").catch(()=>{ throw new Error("Excel reader didn't load. Check your connection and retry."); });
     const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});
     let arr=[],rnt=[];
     for(const name of wb.SheetNames){ if(/rental/i.test(name))rnt=rnt.concat(parseRentalSheet(wb.Sheets[name])); else arr=arr.concat(parseArrivalSheet(wb.Sheets[name],name)); }
@@ -4149,6 +4177,7 @@ async function handleExcel(file){
 async function handlePdf(file){
   const body=$("importBody"); body.innerHTML=`<div class="imp-stage"><div class="ring"></div><h4>Reading PDF…</h4><p>${esc(file.name)}</p></div>`;
   if(!fbReady){ body.innerHTML=stageErr("No Firebase connection."); return; }
+  await loadLib("pdfjs").catch(()=>{});
   if(!pdfReady()){ body.innerHTML=stageErr("PDF reader didn't load. Check your connection and retry."); return; }
   try{
     const buf=await file.arrayBuffer();
@@ -4172,6 +4201,7 @@ function abToB64(buf){ let bin=""; const bytes=new Uint8Array(buf),chunk=0x8000;
 
 /* ---------- PDF viewer (verify a job in the tool report) ---------- */
 async function openPdfAt(job){
+  await loadLib("pdfjs").catch(()=>{});
   if(!pdfReady()){ toast("PDF reader didn't load"); return; }
   if(!PDF_META){ toast("No tool report uploaded yet"); return; }
   if(PDF_META.tooBig){ toast("PDF too large to store"); return; }
@@ -4243,7 +4273,8 @@ function stageErr(msg){ return `<div class="imp-stage"><div style="font-size:42p
 document.addEventListener("click",e=>{ if(e.target&&e.target.id==="impErrClose")closeModal("importModal"); });
 
 /* ---------- Export to Excel ---------- */
-function exportExcel(){
+async function exportExcel(){
+  await loadLib("xlsx").catch(()=>{});
   if(!window.XLSX){ toast("Excel library didn't load"); return; }
   const btn=$("btnExport"); btn.disabled=true;
   try{

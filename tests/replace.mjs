@@ -43,8 +43,10 @@ async function boot(seed, {admin=true}={}){
   return { ctx, page };
 }
 
-// Build a master workbook in the page (XLSX is loaded there) and return it as base64.
+// Build a master workbook in the page and return it as base64. The app loads XLSX on first use,
+// so ask it to load it the same way.
 async function buildXlsx(page, {arrivals=[], rentals=[]}={}){
+  await page.evaluate(()=>window.__loadLib("xlsx"));
   return await page.evaluate(({arrivals,rentals})=>{
     const wb=XLSX.utils.book_new();
     if(arrivals.length){
